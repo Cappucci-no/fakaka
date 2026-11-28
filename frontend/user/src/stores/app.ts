@@ -15,9 +15,11 @@ export const useAppStore = defineStore('app', () => {
     const loading = ref(false)
     // 服务器与客户端的时间偏移量（毫秒），serverTime = clientTime + offset
     const serverTimeOffset = ref(0)
+    // 未配置自定义站点图标时返回空串，交给 index.html 里按主题成对声明的内置图标，
+    // 避免这里再输出一个不分主题的 rel=icon 把它覆盖掉。
     const siteIconHref = computed(() => {
         const siteIcon = String(config.value?.brand?.site_icon || '').trim()
-        return siteIcon ? getImageUrl(siteIcon) : '/favicon.ico'
+        return siteIcon ? getImageUrl(siteIcon) : ''
     })
     const isResellerTenant = computed(() => {
         return String(config.value?.tenant?.mode || '').trim().toLowerCase() === 'reseller'
@@ -44,7 +46,7 @@ export const useAppStore = defineStore('app', () => {
             const siteName = String(config.value?.brand?.site_name || '').trim()
             return siteName || undefined
         },
-        link: () => [{ key: 'favicon', rel: 'icon', href: siteIconHref.value }],
+        link: () => (siteIconHref.value ? [{ key: 'favicon', rel: 'icon', href: siteIconHref.value }] : []),
         meta: () => {
             const seo = config.value?.seo
             if (!seo) return []

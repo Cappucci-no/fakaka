@@ -210,7 +210,7 @@ import { useAppStore } from '../stores/app'
 import { useCartStore } from '../stores/cart'
 import { useUserAuthStore } from '../stores/userAuth'
 import { useTheme } from '../utils/theme'
-import { getImageUrl } from '../utils/image'
+import { useBrandLogo } from '../composables/useBrandLogo'
 import { useNavConfig } from '../composables/useNavConfig'
 import {
   Sun, Moon, ShoppingCart, ClipboardList, LogIn, User, LogOut, Languages,
@@ -255,10 +255,7 @@ const brandSiteName = computed(() => {
   return text !== '' ? text : 'Fakaka'
 })
 
-const brandLogo = computed(() => {
-  const raw = String(appStore.config?.brand?.site_logo || '').trim()
-  return raw ? getImageUrl(raw) : '/logo.png'
-})
+const brandLogo = useBrandLogo()
 
 const toggleMobileMenu = () => {
   showMobileMenu.value = !showMobileMenu.value
