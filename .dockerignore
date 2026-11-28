@@ -18,3 +18,6 @@ dist/
 frontend/*/dist/
 frontend/*/node_modules/
 internal/web/dist/
+
+# 独立仓库：执行端（fakaka-autopay），不参与商城镜像构建
+fakaka-autopay/
