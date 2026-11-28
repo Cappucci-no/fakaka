@@ -29,10 +29,10 @@ const (
 	// maxChecksumSize checksums.txt 只有几行，给足冗余即可
 	maxChecksumSize = 1 << 20
 	// binaryName 归档内可执行文件名，与 .goreleaser.yaml 的 builds.binary 一致
-	binaryName = "dujiao-next"
+	binaryName = "fakaka"
 
 	downloadTimeout = 10 * time.Minute
-	updateUserAgent = "dujiao-next-self-updater"
+	updateUserAgent = "fakaka-self-updater"
 )
 
 var (
