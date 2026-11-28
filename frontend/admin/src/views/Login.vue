@@ -184,6 +184,9 @@ onUnmounted(() => {
 <template>
   <div class="min-h-screen bg-background text-foreground flex items-center justify-center px-6">
     <div class="w-full max-w-md">
+      <div class="mb-6 flex justify-center">
+        <img src="/logo.png" alt="Fakaka" class="h-14 w-14 rounded-2xl shadow-sm" />
+      </div>
       <Card class="border-border shadow-sm">
         <CardHeader>
           <CardTitle class="text-2xl">

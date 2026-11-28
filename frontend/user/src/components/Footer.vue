@@ -10,7 +10,7 @@
               v-if="brandLogo"
               :src="brandLogo"
               :alt="brandSiteName"
-              class="h-9 max-w-[180px] object-contain"
+              class="h-9 max-w-[180px] rounded-lg object-contain"
             />
             <div
               v-else

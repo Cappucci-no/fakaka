@@ -10,7 +10,7 @@
           v-if="brandLogo"
           :src="brandLogo"
           :alt="brandSiteName"
-          class="h-8 max-w-[180px] shrink-0 object-contain"
+          class="h-8 max-w-[180px] shrink-0 rounded-lg object-contain"
         />
         <span class="theme-wordmark-text">{{ brandSiteName }}</span>
       </router-link>
@@ -257,7 +257,7 @@ const brandSiteName = computed(() => {
 
 const brandLogo = computed(() => {
   const raw = String(appStore.config?.brand?.site_logo || '').trim()
-  return raw ? getImageUrl(raw) : ''
+  return raw ? getImageUrl(raw) : '/logo.png'
 })
 
 const toggleMobileMenu = () => {

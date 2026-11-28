@@ -51,7 +51,7 @@ export const useFooterConfig = (options: UseFooterConfigOptions = {}) => {
 
   const brandLogo = computed(() => {
     const raw = String(config.value?.brand?.site_logo || '').trim()
-    return raw ? getImageUrl(raw) : ''
+    return raw ? getImageUrl(raw) : '/logo.png'
   })
 
   const brandDescription = computed(() => {
