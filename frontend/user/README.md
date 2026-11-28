@@ -2,7 +2,7 @@
 
 The customer-facing storefront for browsing products, placing orders, and completing payments.
 
-> This directory is part of the [dujiao-next](https://github.com/Fakaka/dujiao-next)
+> This directory is part of the [fakaka](https://github.com/Cappucci-no/fakaka)
 > single repository and is no longer released on its own. Production assets are embedded
 > into the server binary via `go:embed` and served by the same process, on the same port,
 > as `frontend/admin`.

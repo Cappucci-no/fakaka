@@ -92,7 +92,7 @@
           <p>&copy; {{ currentYear }} {{ brandSiteName }}. {{ t('footer.rights') }}</p>
           <p class="flex items-center justify-center gap-1 md:justify-start">
             <a
-              href="https://github.com/Fakaka"
+              href="https://github.com/Cappucci-no"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Fakaka on GitHub"

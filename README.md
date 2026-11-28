@@ -197,7 +197,7 @@ uninstall creates and verifies a `0600` recovery archive under
 
 ### Manual binary installation
 
-Download the latest `dujiao-next_*.tar.gz` from [Releases](https://github.com/Fakaka/dujiao-next/releases):
+Download the latest `dujiao-next_*.tar.gz` from [Releases](https://github.com/Cappucci-no/fakaka/releases):
 
 ```bash
 tar -xzf dujiao-next_*.tar.gz

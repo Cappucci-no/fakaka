@@ -126,7 +126,7 @@
       <div class="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-3.5 border-t px-6 pb-[30px] pt-[18px] text-[13.5px] text-muted-foreground">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>© {{ year }} {{ brandName }}</span>
-          <a href="https://github.com/Fakaka" target="_blank" rel="noopener noreferrer" aria-label="Fakaka on GitHub" class="inline-flex items-center gap-1.5 hover:text-primary">
+          <a href="https://github.com/Cappucci-no" target="_blank" rel="noopener noreferrer" aria-label="Fakaka on GitHub" class="inline-flex items-center gap-1.5 hover:text-primary">
             <Github class="h-[15px] w-[15px]" />
             <span>Fakaka</span>
           </a>

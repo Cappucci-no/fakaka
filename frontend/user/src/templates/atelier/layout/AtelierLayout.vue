@@ -399,7 +399,7 @@
           <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:justify-start">
             <span>&copy; {{ currentYear }} {{ brandSiteName }}. {{ t('footer.rights') }}</span>
             <a
-              href="https://github.com/Fakaka"
+              href="https://github.com/Cappucci-no"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Fakaka on GitHub"

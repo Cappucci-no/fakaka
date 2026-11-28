@@ -14,12 +14,12 @@ import (
 
 const (
 	// repoOwner GitHub 仓库所有者，用于检测最新发布版本
-	repoOwner = "dujiao-next"
+	repoOwner = "Cappucci-no"
 	// repoName GitHub 仓库名称
-	repoName = "dujiao-next"
+	repoName = "fakaka"
 
 	githubAPIBaseURL = "https://api.github.com"
-	releaseUserAgent = "dujiao-next-update-checker"
+	releaseUserAgent = "fakaka-update-checker"
 )
 
 // releasePayload GitHub Releases API 响应中本检测器关心的字段

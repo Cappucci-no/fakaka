@@ -147,7 +147,7 @@ assert_equal "builds exact GoReleaser asset name" \
   "fakaka_v1.5.0_Linux_x86_64.tar.gz" \
   "$(archive_name_for v1.5.0 x86_64)"
 assert_success "accepts trusted GitHub asset URL" validate_download_url \
-  "https://github.com/Fakaka/fakaka/releases/download/v1.5.0/fakaka_v1.5.0_Linux_x86_64.tar.gz"
+  "https://github.com/Cappucci-no/fakaka/releases/download/v1.5.0/fakaka_v1.5.0_Linux_x86_64.tar.gz"
 assert_failure "rejects lookalike GitHub host" validate_download_url \
   "https://github.com.evil.invalid/fakaka/fakaka/releases/download/v1.5.0/file.tar.gz"
 assert_success "accepts GitHub release asset CDN" validate_effective_download_url \
@@ -162,11 +162,11 @@ cat > "$release_json" <<'JSON'
   "assets": [
     {
       "name": "fakaka_v1.5.0_Linux_x86_64.tar.gz",
-      "browser_download_url": "https://github.com/Fakaka/fakaka/releases/download/v1.5.0/fakaka_v1.5.0_Linux_x86_64.tar.gz"
+      "browser_download_url": "https://github.com/Cappucci-no/fakaka/releases/download/v1.5.0/fakaka_v1.5.0_Linux_x86_64.tar.gz"
     },
     {
       "name": "fakaka_1.5.0_checksums.txt",
-      "browser_download_url": "https://github.com/Fakaka/fakaka/releases/download/v1.5.0/fakaka_1.5.0_checksums.txt"
+      "browser_download_url": "https://github.com/Cappucci-no/fakaka/releases/download/v1.5.0/fakaka_1.5.0_checksums.txt"
     }
   ]
 }
