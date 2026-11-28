@@ -3,7 +3,6 @@ package container
 import (
 	"github.com/Fakaka/internal/authz"
 	"github.com/Fakaka/internal/config"
-	adproxyapp "github.com/Fakaka/internal/modules/adproxy/application"
 	affiliateapp "github.com/Fakaka/internal/modules/affiliate/application"
 	affiliatecontract "github.com/Fakaka/internal/modules/affiliate/contract"
 	apicredentialapp "github.com/Fakaka/internal/modules/apicredential/application"
@@ -194,7 +193,6 @@ type Container struct {
 	ChannelClientService          *channelclientapp.Service
 	TelegramBroadcastService      *broadcastapp.Service
 	MemberLevelService            *memberlevelapp.Service
-	AdProxyService                *adproxyapp.Service
 	OrderRiskControlService       *orderriskapp.Service
 	ComplianceService             *complianceapp.Service
 

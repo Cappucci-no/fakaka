@@ -7,7 +7,6 @@ import (
 	affiliatebootstrap "github.com/Fakaka/internal/bootstrap/affiliate"
 	settingsbootstrap "github.com/Fakaka/internal/bootstrap/settingshttp"
 	"github.com/Fakaka/internal/config"
-	adproxytransport "github.com/Fakaka/internal/modules/adproxy/transport/http"
 	affiliatetransport "github.com/Fakaka/internal/modules/affiliate/transport/http"
 	apicredentialtransport "github.com/Fakaka/internal/modules/apicredential/transport/http"
 	auditlogtransport "github.com/Fakaka/internal/modules/auditlog/transport/http"
@@ -110,9 +109,6 @@ func registerAdminRoutes(
 
 	// 仪表盘
 	dashboardtransport.RegisterAdminRoutes(authorized, adminDashboardHandler)
-
-	// 广告代理
-	adproxytransport.RegisterAdminRoutes(authorized, adproxytransport.NewAdminHandler(c.AdProxyService))
 
 	// 商品 / 分类管理
 	producthttp.RegisterAdminRoutes(authorized, adminCatalogProductHandler)
