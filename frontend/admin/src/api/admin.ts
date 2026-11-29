@@ -638,7 +638,12 @@ export const adminAPI = {
   reapplyConnectionMarkup: (id: number) => api.post(`/admin/site-connections/${id}/reapply-markup`),
   // Product Mappings
   getProductMappings: (params?: Record<string, unknown>) => api.get('/admin/product-mappings', { params }),
+  getProductSources: (productId: number) => api.get(`/admin/products/${productId}/sources`),
   getProductMapping: (id: number) => api.get(`/admin/product-mappings/${id}`),
+  attachProductSource: (data: { connection_id: number; upstream_product_id: number; local_product_id: number; priority?: number }) =>
+    api.post('/admin/product-mappings', data),
+  updateProductMappingPriority: (id: number, priority: number) =>
+    api.put(`/admin/product-mappings/${id}/priority`, { priority }),
   importUpstreamProduct: (data: Record<string, unknown>) => api.post('/admin/product-mappings/import', data),
   batchImportUpstreamProducts: (data: Record<string, unknown>) => api.post('/admin/product-mappings/batch-import', data),
   syncProductMapping: (id: number) => api.post(`/admin/product-mappings/${id}/sync`),

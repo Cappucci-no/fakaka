@@ -36,6 +36,11 @@ func TestCreateForOrder_IdempotentSkipsDuplicate(t *testing.T) {
 	order := createProcTestOrder(t, db, "PROC-DUP-001", constants.OrderStatusPaid, constants.FulfillmentTypeUpstream)
 	pm := &mappingdomain.Mapping{ConnectionID: 1, LocalProductID: 1, UpstreamProductID: 101, IsActive: true}
 	db.Create(pm)
+	sm := &mappingdomain.SKUMapping{
+		ProductMappingID: pm.ID, LocalSKUID: 1, UpstreamSKUID: 201,
+		UpstreamIsActive: true, UpstreamStock: 10,
+	}
+	db.Create(sm)
 
 	connSvc := newTestSiteConnectionService(db, "test-key", t.TempDir())
 	svc := newTestProcurementService(db, connSvc)

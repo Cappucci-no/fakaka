@@ -55,16 +55,18 @@ type lifecycleUserRecord struct {
 func (lifecycleUserRecord) TableName() string { return "users" }
 
 type lifecycleFulfillmentRecord struct {
-	ID            uint           `gorm:"primarykey"`
-	OrderID       uint           `gorm:"uniqueIndex;not null"`
-	Type          string         `gorm:"not null"`
-	Status        string         `gorm:"not null"`
-	Payload       string         `gorm:"type:text"`
-	LogisticsJSON jsonmap.JSON   `gorm:"type:json"`
-	DeliveredAt   *time.Time     `gorm:"index"`
-	CreatedAt     time.Time      `gorm:"index"`
-	UpdatedAt     time.Time      `gorm:"index"`
-	DeletedAt     gorm.DeletedAt `gorm:"index"`
+	ID                 uint           `gorm:"primarykey"`
+	OrderID            uint           `gorm:"uniqueIndex;not null"`
+	Type               string         `gorm:"not null"`
+	Status             string         `gorm:"not null"`
+	Payload            string         `gorm:"type:text"`
+	LogisticsJSON      jsonmap.JSON   `gorm:"type:json"`
+	SourceConnectionID uint           `gorm:"index"`
+	RedeemGuideJSON    jsonmap.JSON   `gorm:"type:json"`
+	DeliveredAt        *time.Time     `gorm:"index"`
+	CreatedAt          time.Time      `gorm:"index"`
+	UpdatedAt          time.Time      `gorm:"index"`
+	DeletedAt          gorm.DeletedAt `gorm:"index"`
 }
 
 func (lifecycleFulfillmentRecord) TableName() string { return "fulfillments" }
@@ -118,8 +120,11 @@ func (l *Lifecycle) DeliverUpstreamOrder(orderID uint, fulfillment *procurementc
 				if err := tx.Create(&lifecycleFulfillmentRecord{
 					OrderID: orderID, Type: constants.FulfillmentTypeUpstream,
 					Status: constants.FulfillmentStatusDelivered, Payload: fulfillment.Payload,
-					LogisticsJSON: fulfillment.DeliveryData, DeliveredAt: deliveredAt,
-					CreatedAt: now, UpdatedAt: now,
+					LogisticsJSON:      fulfillment.DeliveryData,
+					SourceConnectionID: fulfillment.SourceConnectionID,
+					RedeemGuideJSON:    fulfillment.RedeemGuide,
+					DeliveredAt:        deliveredAt,
+					CreatedAt:          now, UpdatedAt: now,
 				}).Error; err != nil {
 					return err
 				}

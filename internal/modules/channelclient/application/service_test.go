@@ -6,7 +6,7 @@ import (
 
 	channelclientcontract "github.com/Fakaka/internal/modules/channelclient/contract"
 	channelclientdomain "github.com/Fakaka/internal/modules/channelclient/domain"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 )
 
 var _ channelclientcontract.Store = (*storeStub)(nil)
@@ -127,11 +127,13 @@ func TestServiceVerifiesSignatureAndMarksUsageThroughStore(t *testing.T) {
 
 	timestamp := time.Now().Unix()
 	body := []byte(`{"order_id":1}`)
-	signature := upstream.Sign(detail.ChannelSecret, "POST", "/api/v1/channel/orders", timestamp, body)
+	nonce := protocol.NewNonce()
+	signature := protocol.Sign(detail.ChannelSecret, "POST", "/api/v1/channel/orders", timestamp, nonce, body)
 	client, err := service.VerifyChannelSignature(
 		detail.ChannelKey,
 		signature,
 		timestamp,
+		nonce,
 		"POST",
 		"/api/v1/channel/orders",
 		body,

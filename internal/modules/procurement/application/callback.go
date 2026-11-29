@@ -23,6 +23,12 @@ func (s *Service) HandleUpstreamCallback(procurementOrderID uint, upstreamStatus
 	now := time.Now()
 	upstreamStatus = strings.ToLower(strings.TrimSpace(upstreamStatus))
 
+	// 卡密与充值链接必须来自同一家：按采购单的来源连接补齐指引快照。
+	if fulfillment != nil && procOrder.Connection != nil {
+		fulfillment.SourceConnectionID = procOrder.ConnectionID
+		fulfillment.RedeemGuide = procOrder.Connection.RedeemGuideJSON
+	}
+
 	// 状态机守卫：已进入终态的采购单不再接受交付 / 取消回调
 	if !isUpstreamTransitionAllowed(procOrder.Status, upstreamStatus) {
 		logger.Warnw("procurement_callback_transition_rejected",

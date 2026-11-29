@@ -25,6 +25,9 @@ type ProductMappingService interface {
 	BatchImportUpstreamProducts(connectionID uint, upstreamProductIDs []uint, categoryID uint, autoCreateCategory bool) ([]mappingapp.BatchUpstreamProductImportOutcome, error)
 	SyncProduct(mappingID uint) error
 	SetActive(id uint, active bool) error
+	SetPriority(id uint, priority int) error
+	AttachSource(connectionID, upstreamProductID, localProductID uint, priority int) (*mappingdomain.Mapping, error)
+	ListSources(productID uint) ([]mappingapp.SourceView, error)
 	Delete(id uint) error
 	ListUpstreamProducts(connectionID uint, page, pageSize int) (*upstream.ProductListResult, error)
 	GetMappedUpstreamIDs(connectionID uint) ([]uint, error)
@@ -51,6 +54,7 @@ func (h *AdminHandler) GetProductMappings(c *gin.Context) {
 	page, pageSize := ginutil.ParsePagination(c)
 
 	connectionID, _ := ginutil.ParseQueryUint(c.Query("connection_id"), false)
+	localProductID, _ := ginutil.ParseQueryUint(c.Query("product_id"), false)
 	upstreamStatus := c.Query("upstream_status")
 	if upstreamStatus != "" {
 		validStatuses := map[string]bool{
@@ -72,6 +76,7 @@ func (h *AdminHandler) GetProductMappings(c *gin.Context) {
 
 	mappings, total, err := h.service.List(mappingcontract.ListFilter{
 		ConnectionID:   connectionID,
+		LocalProductID: localProductID,
 		UpstreamStatus: upstreamStatus,
 		ProductStatus:  productStatus,
 		Search:         search,
@@ -493,4 +498,96 @@ func (h *AdminHandler) BatchImportByCategory(c *gin.Context) {
 	}
 
 	response.Success(c, result)
+}
+
+// AttachProductSource 把一个上游商品挂到已有本地商品，作为它的又一条货源。
+func (h *AdminHandler) AttachProductSource(c *gin.Context) {
+	var req attachSourceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+
+	mapping, err := h.service.AttachSource(req.ConnectionID, req.UpstreamProductID, req.LocalProductID, req.Priority)
+	if err != nil {
+		switch {
+		case errors.Is(err, mappingcontract.ErrMappingAlreadyExists):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.mapping_already_exists", nil)
+		case errors.Is(err, mappingcontract.ErrSourceSKUMismatch):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.mapping_sku_mismatch", nil)
+		case errors.Is(err, mappingcontract.ErrInvalidSource), errors.Is(err, productcontract.ErrNotFound):
+			ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", nil)
+		case errors.Is(err, upstream.ErrUpstreamProductDeleted):
+			ginutil.RespondError(c, response.CodeNotFound, "error.upstream_product_not_found", nil)
+		default:
+			ginutil.RespondError(c, response.CodeInternal, "error.mapping_create_failed", err)
+		}
+		return
+	}
+
+	response.Success(c, mapping)
+}
+
+// UpdateProductMappingPriority 调整货源优先级（数字越小越优先）。
+func (h *AdminHandler) UpdateProductMappingPriority(c *gin.Context) {
+	id, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
+	}
+
+	var req updatePriorityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		ginutil.RespondBindError(c, err)
+		return
+	}
+
+	if err := h.service.SetPriority(id, req.Priority); err != nil {
+		if errors.Is(err, mappingcontract.ErrMappingNotFound) {
+			ginutil.RespondError(c, response.CodeNotFound, "error.mapping_not_found", nil)
+			return
+		}
+		ginutil.RespondError(c, response.CodeInternal, "error.mapping_update_failed", err)
+		return
+	}
+
+	response.Success(c, gin.H{"updated": true})
+}
+
+type attachSourceRequest struct {
+	ConnectionID      uint `json:"connection_id" binding:"required"`
+	UpstreamProductID uint `json:"upstream_product_id" binding:"required"`
+	LocalProductID    uint `json:"local_product_id" binding:"required"`
+	Priority          int  `json:"priority"`
+}
+
+type updatePriorityRequest struct {
+	Priority int `json:"priority" binding:"min=1,max=10000"`
+}
+
+// productSourceItem 把货源字段铺平并带上 SKU 明细，与后台「货源」表格一一对应。
+type productSourceItem struct {
+	mappingdomain.Mapping
+	SKUMappings []mappingdomain.SKUMapping `json:"sku_mappings"`
+}
+
+// GetProductSources 返回某商品的全部货源（含已停用）及 SKU 明细。
+func (h *AdminHandler) GetProductSources(c *gin.Context) {
+	productID, err := ginutil.ParseParamUint(c, "id")
+	if err != nil {
+		ginutil.RespondError(c, response.CodeBadRequest, "error.bad_request", err)
+		return
+	}
+
+	views, err := h.service.ListSources(productID)
+	if err != nil {
+		ginutil.RespondError(c, response.CodeInternal, "error.mapping_fetch_failed", err)
+		return
+	}
+
+	items := make([]productSourceItem, len(views))
+	for index, view := range views {
+		items[index] = productSourceItem{Mapping: view.Mapping, SKUMappings: view.SKUMappings}
+	}
+	response.Success(c, items)
 }

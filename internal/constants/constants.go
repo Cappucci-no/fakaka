@@ -438,6 +438,8 @@ const (
 // 对接协议类型常量
 const (
 	ConnectionProtocolDujiaoNext = "dujiao-next"
+	// ConnectionProtocolKFKShop kfkShop 协议（快发卡 / daico.cc 及其同源实现）
+	ConnectionProtocolKFKShop = "kfkshop"
 )
 
 // API 凭证状态常量

@@ -211,6 +211,8 @@ type FulfillmentResp struct {
 	PayloadLineCount int          `json:"payload_line_count"`
 	DeliveryData     jsonmap.JSON `json:"delivery_data"`
 	DeliveredAt      *time.Time   `json:"delivered_at,omitempty"`
+	// RedeemGuide 交付时快照的充值指引：这批卡密该去哪个平台、要填什么。
+	RedeemGuide jsonmap.JSON `json:"redeem_guide,omitempty"`
 }
 
 func newFulfillmentResp(f *fulfillmentdomain.Fulfillment) FulfillmentResp {
@@ -225,6 +227,7 @@ func newFulfillmentResp(f *fulfillmentdomain.Fulfillment) FulfillmentResp {
 		PayloadLineCount: f.PayloadLineCount,
 		DeliveryData:     f.LogisticsJSON,
 		DeliveredAt:      f.DeliveredAt,
+		RedeemGuide:      f.RedeemGuideJSON,
 	}
 	// 注意：OrderID、DeliveredBy、CreatedAt、UpdatedAt 不在 DTO 中
 }

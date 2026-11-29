@@ -118,7 +118,7 @@ func (c *Container) initIntegrationServices() {
 	c.ProcurementOrderService = procurementapp.NewService(procurementapp.Options{
 		Repository:         c.ProcurementOrderRepo,
 		Orders:             procurementorder.New(c.OrderStore),
-		ProductMappings:    procurementmapping.NewProducts(c.ProductMappingRepo),
+		ProductMappings:    procurementmapping.NewProducts(c.ProductMappingRepo, c.SKUMappingRepo),
 		SKUMappings:        procurementmapping.NewSKUs(c.SKUMappingRepo),
 		Connections:        procurementupstream.New(c.SiteConnectionService),
 		Queue:              procurementqueue.New(c.QueueClient),

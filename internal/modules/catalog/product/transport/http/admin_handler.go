@@ -48,7 +48,7 @@ type LowStockThresholdProvider interface {
 	GetDashboardLowStockThreshold() int
 }
 
-// ProductMappingLookup 用于把 upstream 商品展示为真实交付类型与库存。
+// ProductMappingLookup 用于补充对接商品的只读上游事实（交付方式与合并库存）。
 type ProductMappingLookup interface {
 	ListByLocalProductIDs(productIDs []uint) ([]mappingdomain.Mapping, error)
 }
@@ -135,7 +135,7 @@ func (h *AdminProductHandler) GetAdminProducts(c *gin.Context) {
 		return
 	}
 
-	h.applyUpstreamDisplayTypes(products)
+	h.applyUpstreamFacts(products)
 
 	pagination := response.BuildPagination(page, pageSize, total)
 	response.SuccessWithPage(c, products, pagination)
@@ -184,12 +184,9 @@ func (h *AdminProductHandler) GetAdminProduct(c *gin.Context) {
 		ginutil.RespondError(c, response.CodeInternal, "error.product_fetch_failed", err)
 		return
 	}
-	*product = temp[0]
+	h.applyUpstreamFacts(temp)
 
-	h.applyUpstreamDisplayTypes(temp)
-	*product = temp[0]
-
-	response.Success(c, product)
+	response.Success(c, &temp[0])
 }
 
 // ====================  商品管理  ====================
@@ -602,8 +599,13 @@ func (h *AdminProductHandler) QuickUpdateProduct(c *gin.Context) {
 	response.Success(c, product)
 }
 
-// applyUpstreamDisplayTypes 将 upstream 类型商品的 FulfillmentType 替换为上游的实际交付类型，并填充库存字段
-func (h *AdminProductHandler) applyUpstreamDisplayTypes(products []productdomain.Product) {
+// applyUpstreamFacts 为对接商品补充「上游视角」的只读事实：最优先在用货源的交付方式，
+// 以及全部在用货源合并后的库存。
+//
+// 只写 Upstream* 字段（gorm:"-"），绝不覆盖 FulfillmentType / ManualStockTotal 等持久字段：
+// 同一份响应会被后台编辑弹窗当作写入源原样回传，一旦这里改写了持久字段，
+// 「保存一次商品」就会把上游库存写进商品的手动库存，并把交付类型从 upstream 降级成 auto/manual。
+func (h *AdminProductHandler) applyUpstreamFacts(products []productdomain.Product) {
 	var upstreamIDs []uint
 	idxMap := make(map[uint]int) // localProductID -> products slice index
 	for i := range products {
@@ -617,76 +619,68 @@ func (h *AdminProductHandler) applyUpstreamDisplayTypes(products []productdomain
 	}
 
 	mappings, err := h.mappings.ListByLocalProductIDs(upstreamIDs)
-	if err != nil || len(mappings) == 0 {
+	if err != nil {
 		return
 	}
 
-	for _, mp := range mappings {
-		idx, ok := idxMap[mp.LocalProductID]
-		if !ok {
-			continue
-		}
-		p := &products[idx]
+	// 映射已按商品、优先级排序：以第一条在用货源的口径展示交付方式，
+	// 并把该商品全部在用货源的 SKU 库存合并。
+	for start := 0; start < len(mappings); {
+		localProductID := mappings[start].LocalProductID
+		var fulfillmentType string
+		var skuMappings []mappingdomain.SKUMapping
 
-		displayType := mp.UpstreamFulfillmentType
-		if displayType != constants.FulfillmentTypeAuto {
-			displayType = constants.FulfillmentTypeManual
-		}
-		p.FulfillmentType = displayType
-
-		// 获取 SKU 映射以填充库存字段
-		skuMappings, err := h.skuMappings.ListByProductMapping(mp.ID)
-		if err != nil || len(skuMappings) == 0 {
-			continue
-		}
-
-		skuMappingByLocal := make(map[uint]*mappingdomain.SKUMapping, len(skuMappings))
-		for i := range skuMappings {
-			skuMappingByLocal[skuMappings[i].LocalSKUID] = &skuMappings[i]
-		}
-
-		var totalStock int64
-		hasUnlimited := false
-
-		for j := range p.SKUs {
-			sku := &p.SKUs[j]
-			sm, found := skuMappingByLocal[sku.ID]
-			if !found || !sm.UpstreamIsActive {
-				continue
-			}
-
-			if sm.UpstreamStock == -1 {
-				hasUnlimited = true
-			} else {
-				totalStock += int64(sm.UpstreamStock)
-			}
-
-			if displayType == constants.FulfillmentTypeAuto {
-				sku.AutoStockAvailable = int64(sm.UpstreamStock)
-				if sm.UpstreamStock > 0 {
-					sku.AutoStockTotal = int64(sm.UpstreamStock)
+		end := start
+		for end < len(mappings) && mappings[end].LocalProductID == localProductID {
+			mapping := mappings[end]
+			if mapping.IsActive {
+				if fulfillmentType == "" {
+					fulfillmentType = mapping.UpstreamFulfillmentType
 				}
-			} else {
-				sku.ManualStockTotal = sm.UpstreamStock
+				if skus, err := h.skuMappings.ListByProductMapping(mapping.ID); err == nil {
+					skuMappings = append(skuMappings, skus...)
+				}
 			}
+			end++
 		}
-
-		// 填充商品级汇总库存
-		if displayType == constants.FulfillmentTypeAuto {
-			if hasUnlimited {
-				p.AutoStockAvailable = -1
-			} else {
-				p.AutoStockAvailable = totalStock
-				p.AutoStockTotal = totalStock
-			}
-		} else {
-			if hasUnlimited {
-				p.ManualStockTotal = constants.ManualStockUnlimited
-			} else {
-				p.ManualStockTotal = int(totalStock)
-			}
+		// 全部货源都停用时保持字段为空，前端据此回落到存储口径。
+		if idx, ok := idxMap[localProductID]; ok && fulfillmentType != "" {
+			applyUpstreamAggregate(&products[idx], fulfillmentType, mappingdomain.AggregateStock(skuMappings))
 		}
+		start = end
 	}
+}
+
+// applyUpstreamAggregate 把上游交付方式与合并库存写入商品的只读字段。
+func applyUpstreamAggregate(p *productdomain.Product, sourceFulfillmentType string, aggregate mappingdomain.StockAggregate) {
+	// 上游只区分自动/人工两种交付，兑换码等其余形态一律按人工展示。
+	displayType := sourceFulfillmentType
+	if displayType != constants.FulfillmentTypeAuto {
+		displayType = constants.FulfillmentTypeManual
+	}
+	p.UpstreamFulfillmentType = displayType
+
+	hasUnlimited := false
+	totalStock := 0
+	for i := range p.SKUs {
+		sku := &p.SKUs[i]
+		stock, found := aggregate[sku.ID]
+		if !found {
+			continue
+		}
+		sku.UpstreamStock = stock
+		if stock < 0 {
+			hasUnlimited = true
+			continue
+		}
+		totalStock += stock
+	}
+
+	if hasUnlimited {
+		p.UpstreamStock = constants.ManualStockUnlimited
+		return
+	}
+	p.UpstreamStock = totalStock
 }
 
 // BatchProductActionRequest 商品批量操作请求

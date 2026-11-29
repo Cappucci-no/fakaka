@@ -22,7 +22,7 @@ import (
 	procurementdomain "github.com/Fakaka/internal/modules/procurement/domain"
 	siteconnectiondomain "github.com/Fakaka/internal/modules/siteconnection/domain"
 	"github.com/Fakaka/internal/shared/money"
-	upstreamadapter "github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -121,10 +121,12 @@ func TestHandleCallbackOwnership(t *testing.T) {
 		})
 
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/upstream/callback", bytes.NewReader(body))
-		request.Header.Set(upstreamadapter.HeaderApiKey, "key-1")
-		request.Header.Set(upstreamadapter.HeaderTimestamp, fmt.Sprintf("%d", timestamp))
-		request.Header.Set(upstreamadapter.HeaderSignature,
-			upstreamadapter.Sign("secret-1", http.MethodPost, "/api/v1/upstream/callback", timestamp, body))
+		nonce := protocol.NewNonce()
+		request.Header.Set(protocol.HeaderAPIKey, "key-1")
+		request.Header.Set(protocol.HeaderTimestamp, fmt.Sprintf("%d", timestamp))
+		request.Header.Set(protocol.HeaderNonce, nonce)
+		request.Header.Set(protocol.HeaderSignature,
+			protocol.Sign("secret-1", http.MethodPost, "/api/v1/upstream/callback", timestamp, nonce, body))
 
 		recorder := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(recorder)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/Fakaka/internal/constants"
 	"github.com/Fakaka/internal/logger"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 )
@@ -23,25 +23,31 @@ type UpstreamCredentialStore interface {
 	TouchLastUsedAt(id uint, at time.Time) error
 }
 
-// UpstreamAPIAuthMiddleware 上游 API 签名鉴权中间件
+// UpstreamAPIAuthMiddleware 上游 API 签名鉴权中间件（Dujiao-Next v1.1）
 func UpstreamAPIAuthMiddleware(credRepo UpstreamCredentialStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		apiKey := c.GetHeader(upstream.HeaderApiKey)
-		timestampStr := c.GetHeader(upstream.HeaderTimestamp)
-		signature := c.GetHeader(upstream.HeaderSignature)
+		apiKey := c.GetHeader(protocol.HeaderAPIKey)
+		timestampStr := c.GetHeader(protocol.HeaderTimestamp)
+		nonce := c.GetHeader(protocol.HeaderNonce)
+		signature := c.GetHeader(protocol.HeaderSignature)
 
-		if apiKey == "" || timestampStr == "" || signature == "" {
+		if apiKey == "" || timestampStr == "" || nonce == "" || signature == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"ok": false, "error_code": "missing_auth_headers", "error_message": "missing authentication headers"})
 			return
 		}
 
-		timestamp, err := upstream.ParseTimestamp(timestampStr)
+		if !protocol.IsNonceValid(nonce) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"ok": false, "error_code": "missing_auth_headers", "error_message": "invalid nonce"})
+			return
+		}
+
+		timestamp, err := protocol.ParseTimestamp(timestampStr)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"ok": false, "error_code": "invalid_timestamp", "error_message": "invalid timestamp"})
 			return
 		}
 
-		if !upstream.IsTimestampValid(timestamp) {
+		if !protocol.IsTimestampValid(timestamp) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"ok": false, "error_code": "timestamp_expired", "error_message": "timestamp expired"})
 			return
 		}
@@ -76,11 +82,21 @@ func UpstreamAPIAuthMiddleware(credRepo UpstreamCredentialStore) gin.HandlerFunc
 			)
 		}
 
+		// v1.1 签名原文包含实际发送的路径及原始查询串（不含域名）
 		method := c.Request.Method
-		path := c.Request.URL.Path
+		target := c.Request.URL.Path
+		if c.Request.URL.RawQuery != "" {
+			target += "?" + c.Request.URL.RawQuery
+		}
 
-		if !upstream.Verify(cred.ApiSecret, method, path, signature, timestamp, body) {
+		if !protocol.Verify(cred.ApiSecret, method, target, signature, timestamp, nonce, body) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"ok": false, "error_code": "invalid_signature", "error_message": "signature verification failed"})
+			return
+		}
+
+		// Nonce 窗口内查重防重放：同一 Nonce 的重复请求返回 409
+		if !protocol.DefaultNonceStore.Put(nonce, 0) {
+			c.AbortWithStatusJSON(http.StatusConflict, gin.H{"ok": false, "error_code": "replayed_request", "error_message": "replayed request"})
 			return
 		}
 

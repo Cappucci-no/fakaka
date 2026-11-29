@@ -75,6 +75,10 @@ func (r *failingSKUMappingRepo) GetByLocalSKUID(skuID uint) (*mappingdomain.SKUM
 	return nil, nil
 }
 
+func (r *failingSKUMappingRepo) ListByLocalSKUID(skuID uint) ([]mappingdomain.SKUMapping, error) {
+	return nil, nil
+}
+
 func (r *failingSKUMappingRepo) ListByProductMapping(productMappingID uint) ([]mappingdomain.SKUMapping, error) {
 	return nil, nil
 }

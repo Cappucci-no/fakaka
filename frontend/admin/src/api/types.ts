@@ -38,6 +38,8 @@ export interface AdminProductSKU {
   manual_stock_sold: number
   auto_stock_available: number
   auto_stock_total: number
+  // 对接商品该规格合并后的上游库存（-1 表示无限），只读
+  upstream_stock?: number
   // 返利比例（%）：缺省/null 继承商品与全站比例，0 表示该规格不参与返利
   affiliate_rate_percent?: string | number | null
   is_active: boolean
@@ -71,6 +73,10 @@ export interface AdminProduct {
   max_purchase_quantity: number
   stock_display_mode: string
   fulfillment_type: string
+  // 对接商品的买家视角交付方式（auto/manual），由后端按最优先在用货源折算，只读
+  upstream_fulfillment_type?: string
+  // 对接商品合并后的上游可售库存（-1 表示无限），只读
+  upstream_stock?: number
   manual_form_schema: Record<string, unknown> | null
   manual_stock_total: number
   manual_stock_locked: number
@@ -579,6 +585,17 @@ export interface AdminUserLoginLog {
 }
 
 // --- SiteConnection ---
+export type RedeemMode = 'card_only' | 'card_with_session' | 'hosted'
+
+// 买家拿卡密后该去哪个平台充值，随货源一起交付给买家
+export interface AdminRedeemGuide {
+  mode: RedeemMode | ''
+  platform: string
+  url: string
+  field_label: string
+  note?: string
+}
+
 export interface AdminSiteConnection {
   id: number
   name: string
@@ -599,6 +616,9 @@ export interface AdminSiteConnection {
   price_rounding_mode?: string
   category_markups?: Record<string, number> | null
   auto_sync_price?: boolean
+  redeem_guide?: AdminRedeemGuide | null
+  // 供货商后台地址：工作台内嵌或新窗口打开用，与买家侧的 redeem_guide.url 无关
+  console_url?: string
   created_at: string
   updated_at: string
 }
@@ -611,21 +631,31 @@ export interface AdminProductMapping {
   connection_id: number
   local_product_id: number
   upstream_product_id: number
-  upstream_sku_id: number
-  upstream_product_name: string
-  upstream_sku_name: string
-  upstream_price: number
-  upstream_currency: string
-  is_active: boolean
+  priority: number
   upstream_status?: UpstreamProductStatus
-  last_sync_at?: string
+  is_active: boolean
+  last_synced_at?: string
   created_at: string
   updated_at: string
-  connection_name?: string
-  local_product_title?: string
-  last_synced_at?: string
+  connection?: AdminSiteConnection
   product?: { id: number; title?: LocalizedText; skus?: AdminProductSKU[] }
   [key: string]: unknown
+}
+
+// 一条货源及其 SKU 明细（GET /admin/products/:id/sources）
+export interface AdminProductSource extends AdminProductMapping {
+  sku_mappings: AdminSKUMapping[]
+}
+
+export interface AdminSKUMapping {
+  id: number
+  product_mapping_id: number
+  local_sku_id: number
+  upstream_sku_id: number
+  upstream_price: string | number
+  upstream_stock: number
+  upstream_is_active: boolean
+  stock_synced_at?: string
 }
 
 // --- ProcurementOrder ---

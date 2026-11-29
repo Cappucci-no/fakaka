@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +16,7 @@ import (
 	siteconnectiondomain "github.com/Fakaka/internal/modules/siteconnection/domain"
 	"github.com/Fakaka/internal/shared/jsonmap"
 	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/registry"
 
 	"github.com/shopspring/decimal"
 )
@@ -89,6 +92,9 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 	if protocol == "" {
 		protocol = constants.ConnectionProtocolDujiaoNext
 	}
+	if err := validateProtocol(protocol); err != nil {
+		return nil, err
+	}
 
 	encryptedSecret, err := crypto.Encrypt(s.encryptKey, input.ApiSecret)
 	if err != nil {
@@ -109,6 +115,16 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 		roundingMode = "none"
 	}
 
+	redeemGuide, err := buildRedeemGuide(input.RedeemGuide)
+	if err != nil {
+		return nil, err
+	}
+
+	consoleURL, err := normalizeConsoleURL(input.ConsoleURL)
+	if err != nil {
+		return nil, err
+	}
+
 	conn := &siteconnectiondomain.Connection{
 		Name:               strings.TrimSpace(input.Name),
 		BaseURL:            strings.TrimRight(strings.TrimSpace(input.BaseURL), "/"),
@@ -123,6 +139,8 @@ func (s *Service) Create(input CreateInput) (*siteconnectiondomain.Connection, e
 		PriceMarkupPercent: decimal.NewFromFloat(input.PriceMarkupPercent),
 		PriceRoundingMode:  roundingMode,
 		CategoryMarkups:    normalizeCategoryMarkups(input.CategoryMarkups),
+		RedeemGuideJSON:    redeemGuide,
+		ConsoleURL:         consoleURL,
 		AutoSyncPrice:      input.AutoSyncPrice,
 	}
 
@@ -165,7 +183,11 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 		conn.ApiSecret = encrypted
 	}
 	if strings.TrimSpace(input.Protocol) != "" {
-		conn.Protocol = strings.TrimSpace(input.Protocol)
+		protocol := strings.TrimSpace(input.Protocol)
+		if err := validateProtocol(protocol); err != nil {
+			return nil, err
+		}
+		conn.Protocol = protocol
 	}
 	if input.CallbackURL != "" {
 		conn.CallbackURL = strings.TrimSpace(input.CallbackURL)
@@ -194,6 +216,20 @@ func (s *Service) Update(id uint, input UpdateInput) (*siteconnectiondomain.Conn
 	}
 	if input.AutoSyncPrice != nil {
 		conn.AutoSyncPrice = *input.AutoSyncPrice
+	}
+	if input.RedeemGuide != nil {
+		redeemGuide, err := buildRedeemGuide(*input.RedeemGuide)
+		if err != nil {
+			return nil, err
+		}
+		conn.RedeemGuideJSON = redeemGuide
+	}
+	if input.ConsoleURL != nil {
+		consoleURL, err := normalizeConsoleURL(*input.ConsoleURL)
+		if err != nil {
+			return nil, err
+		}
+		conn.ConsoleURL = consoleURL
 	}
 
 	if err := s.connRepo.Update(conn); err != nil {
@@ -271,7 +307,7 @@ func (s *Service) Ping(id uint) (*PingResult, error) {
 		return nil, err
 	}
 
-	adapter, err := upstream.NewAdapter(&siteconnectiondomain.Connection{
+	adapter, err := registry.NewAdapter(&siteconnectiondomain.Connection{
 		BaseURL:   conn.BaseURL,
 		ApiKey:    conn.ApiKey,
 		ApiSecret: decrypted,
@@ -319,7 +355,7 @@ func (s *Service) GetAdapter(conn *siteconnectiondomain.Connection) (upstream.Ad
 		return nil, err
 	}
 
-	return upstream.NewAdapter(&siteconnectiondomain.Connection{
+	return registry.NewAdapter(&siteconnectiondomain.Connection{
 		BaseURL:   conn.BaseURL,
 		ApiKey:    conn.ApiKey,
 		ApiSecret: decrypted,
@@ -342,4 +378,57 @@ func (s *Service) normalizeExchangeRate(rate float64) decimal.Decimal {
 		return decimal.NewFromInt(1)
 	}
 	return decimal.NewFromFloat(rate)
+}
+
+// validateProtocol 拒绝未注册的上游协议。
+// 协议名写错原本只会在「测试连接」时才暴露，在写入前挡住能让配置错误立刻可见。
+func validateProtocol(protocol string) error {
+	if slices.Contains(registry.Protocols(), protocol) {
+		return nil
+	}
+	return fmt.Errorf("%w: 未知的上游协议 %q", siteconnectioncontract.ErrInvalid, protocol)
+}
+
+// normalizeConsoleURL 校验并归一化供货商后台地址；留空表示该供货商不提供工作台入口。
+func normalizeConsoleURL(raw string) (string, error) {
+	url := strings.TrimSpace(raw)
+	if url == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return "", siteconnectioncontract.ErrInvalid
+	}
+	return url, nil
+}
+
+// buildRedeemGuide 校验并序列化充值指引；全部字段为空时返回 nil，表示该供货商不提供指引。
+func buildRedeemGuide(guide RedeemGuide) (jsonmap.JSON, error) {
+	guide.Mode = strings.TrimSpace(guide.Mode)
+	guide.Platform = strings.TrimSpace(guide.Platform)
+	guide.URL = strings.TrimSpace(guide.URL)
+	guide.FieldLabel = strings.TrimSpace(guide.FieldLabel)
+	guide.Note = strings.TrimSpace(guide.Note)
+
+	switch guide.Mode {
+	case "", RedeemModeCardOnly, RedeemModeCardWithSession, RedeemModeHosted:
+	default:
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	if guide.URL != "" && !strings.HasPrefix(guide.URL, "http://") && !strings.HasPrefix(guide.URL, "https://") {
+		return nil, siteconnectioncontract.ErrInvalid
+	}
+	if guide.Mode == "" && guide.Platform == "" && guide.URL == "" && guide.FieldLabel == "" && guide.Note == "" {
+		return nil, nil
+	}
+
+	result := jsonmap.JSON{
+		"mode":        guide.Mode,
+		"platform":    guide.Platform,
+		"url":         guide.URL,
+		"field_label": guide.FieldLabel,
+	}
+	if guide.Note != "" {
+		result["note"] = guide.Note
+	}
+	return result, nil
 }

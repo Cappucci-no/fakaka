@@ -1,6 +1,7 @@
 package procurement_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,7 +14,11 @@ import (
 
 	"github.com/Fakaka/internal/constants"
 	procurementcontract "github.com/Fakaka/internal/modules/procurement/contract"
+	procurementupstream "github.com/Fakaka/internal/modules/procurement/infrastructure/upstreamgateway"
 	siteconnectionapp "github.com/Fakaka/internal/modules/siteconnection/application"
+	siteconnectiondomain "github.com/Fakaka/internal/modules/siteconnection/domain"
+	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 )
 
 // ── SubmitToUpstream tests ──
@@ -370,5 +375,72 @@ func TestSubmitToUpstream_StatusChangedDuringRequest_KeepsStatusAndRecordsUpstre
 					concurrent, updated.Status, updated.UpstreamOrderID, updated.UpstreamOrderNo)
 			}
 		})
+	}
+}
+
+// quoteStubAdapter 记录 Quote/CreateOrder 交互，模拟不同协议形态的上游。
+type quoteStubAdapter struct {
+	upstream.Adapter
+	quoteResp *upstream.UpstreamQuote
+	quoteErr  error
+	orderReq  upstream.CreateUpstreamOrderReq
+}
+
+func (s *quoteStubAdapter) Quote(_ context.Context, _ upstream.UpstreamQuoteReq) (*upstream.UpstreamQuote, error) {
+	return s.quoteResp, s.quoteErr
+}
+
+func (s *quoteStubAdapter) CreateOrder(_ context.Context, req upstream.CreateUpstreamOrderReq) (*upstream.CreateUpstreamOrderResp, error) {
+	s.orderReq = req
+	return &upstream.CreateUpstreamOrderResp{OK: true, OrderID: 1}, nil
+}
+
+type quoteStubProvider struct{ adapter upstream.Adapter }
+
+func (p quoteStubProvider) GetByID(_ uint) (*siteconnectiondomain.Connection, error) {
+	return &siteconnectiondomain.Connection{}, nil
+}
+
+func (p quoteStubProvider) GetAdapter(_ *siteconnectiondomain.Connection) (upstream.Adapter, error) {
+	return p.adapter, nil
+}
+
+// v1.1 上游报价成功时，下单必须携带 quote 的整单精确金额，防止价格变动错扣。
+func TestUpstreamGatewayCarriesExpectedAmountFromQuote(t *testing.T) {
+	adapter := &quoteStubAdapter{quoteResp: &upstream.UpstreamQuote{Amount: "950.00", Currency: "CNY"}}
+	conn, err := procurementupstream.New(quoteStubProvider{adapter}).Open(1)
+	if err != nil {
+		t.Fatalf("open connection: %v", err)
+	}
+	result, err := conn.CreateOrder(context.Background(), procurementcontract.CreateOrderRequest{
+		SKUID: 5, Quantity: 10, DownstreamOrderNo: "L-1",
+	})
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	if !result.OK {
+		t.Fatalf("expected ok result, got %+v", result)
+	}
+	if adapter.orderReq.ExpectedAmount != "950.00" {
+		t.Fatalf("expected_amount must be carried from quote, got %q", adapter.orderReq.ExpectedAmount)
+	}
+}
+
+// quote 暂时不可用（旧协议无路由、上游故障等）时直接降级为不带金额下单：
+// 上游仍会以当前价格做权威校验，quote 失败不应阻断采购。
+func TestUpstreamGatewayFallsBackWithoutAmountWhenQuoteFails(t *testing.T) {
+	adapter := &quoteStubAdapter{quoteErr: &protocol.HTTPError{Status: http.StatusNotFound, Code: "not_found"}}
+	conn, err := procurementupstream.New(quoteStubProvider{adapter}).Open(1)
+	if err != nil {
+		t.Fatalf("open connection: %v", err)
+	}
+	result, err := conn.CreateOrder(context.Background(), procurementcontract.CreateOrderRequest{
+		SKUID: 5, Quantity: 1, DownstreamOrderNo: "L-2",
+	})
+	if err != nil {
+		t.Fatalf("quote failure must not block ordering: %v", err)
+	}
+	if !result.OK || adapter.orderReq.ExpectedAmount != "" {
+		t.Fatalf("expected fallback order without expected_amount, got %+v req=%+v", result, adapter.orderReq)
 	}
 }

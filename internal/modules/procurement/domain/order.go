@@ -15,6 +15,7 @@ const PayloadPreviewMaxLines = 100
 type Order struct {
 	ID                       uint         `gorm:"primarykey" json:"id"`
 	ConnectionID             uint         `gorm:"index;not null" json:"connection_id"`
+	ProductMappingID         uint         `gorm:"index;not null;default:0" json:"product_mapping_id"` // 本次采购选中的货源
 	LocalOrderID             uint         `gorm:"index;not null" json:"local_order_id"`
 	LocalOrderNo             string       `gorm:"type:varchar(64);index" json:"local_order_no"`
 	UpstreamOrderID          uint         `json:"-"`

@@ -28,7 +28,7 @@ import (
 	"github.com/Fakaka/internal/platform/database/gormdb"
 	"github.com/Fakaka/internal/shared/jsonmap"
 	"github.com/Fakaka/internal/shared/money"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
@@ -106,14 +106,21 @@ func createProcTestOrder(t *testing.T, db *gorm.DB, orderNo, status, fulfillment
 
 func createTestProcurementOrder(t *testing.T, db *gorm.DB, connID, localOrderID uint, localOrderNo, status string) *ProcurementOrder {
 	t.Helper()
+	// 采购单要带上货源 ID：提交时按「货源 + 本地 SKU」取上游 SKU，多货源下不能只靠连接。
+	var mappingID uint
+	db.Model(&mappingdomain.Mapping{}).
+		Where("connection_id = ? AND deleted_at IS NULL", connID).
+		Order("priority ASC, id ASC").Limit(1).Pluck("id", &mappingID)
+
 	order := &ProcurementOrder{
-		ConnectionID:    connID,
-		LocalOrderID:    localOrderID,
-		LocalOrderNo:    localOrderNo,
-		Status:          status,
-		LocalSellAmount: money.FromDecimal(decimal.NewFromInt(100)),
-		Currency:        "CNY",
-		TraceID:         "test-trace-id",
+		ConnectionID:     connID,
+		ProductMappingID: mappingID,
+		LocalOrderID:     localOrderID,
+		LocalOrderNo:     localOrderNo,
+		Status:           status,
+		LocalSellAmount:  money.FromDecimal(decimal.NewFromInt(100)),
+		Currency:         "CNY",
+		TraceID:          "test-trace-id",
 	}
 	if err := db.Create(order).Error; err != nil {
 		t.Fatalf("create procurement order failed: %v", err)
@@ -126,7 +133,7 @@ func newTestProcurementService(db *gorm.DB, connections *siteconnectionapp.Servi
 	return procurementapp.NewService(procurementapp.Options{
 		Repository:      procurementgormstore.New(db),
 		Orders:          procurementorder.New(orders),
-		ProductMappings: procurementmapping.NewProducts(mappinggormstore.NewMappingStore(db)),
+		ProductMappings: procurementmapping.NewProducts(mappinggormstore.NewMappingStore(db), mappinggormstore.NewSKUMappingStore(db)),
 		SKUMappings:     procurementmapping.NewSKUs(mappinggormstore.NewSKUMappingStore(db)),
 		Connections:     procurementupstream.New(connections),
 		OrderLifecycle:  procurementgormstore.NewLifecycle(db, nil, nil, config.EmailConfig{}),
@@ -136,7 +143,7 @@ func newTestProcurementService(db *gorm.DB, connections *siteconnectionapp.Servi
 // 本包的巡检用例会向上游测试服务器发数百次请求，客户端节流会让整个包跑上几分钟。
 // 这里统一关闭节流；限速逻辑本身由 internal/upstream 的用例覆盖。
 func TestMain(m *testing.M) {
-	restore := upstream.SetRequestPacing(0, 0)
+	restore := protocol.SetRequestPacing(0, 0)
 	code := m.Run()
 	restore()
 	os.Exit(code)

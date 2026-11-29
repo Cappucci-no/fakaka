@@ -10,7 +10,7 @@ import (
 	"github.com/Fakaka/internal/logger"
 	channelclientapp "github.com/Fakaka/internal/modules/channelclient/application"
 	"github.com/Fakaka/internal/platform/http/response"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,23 +22,31 @@ const (
 
 	channelHeaderKey       = "Fakaka-Channel-Key"
 	channelHeaderTimestamp = "Fakaka-Channel-Timestamp"
+	channelHeaderNonce     = "Fakaka-Channel-Nonce"
 	channelHeaderSignature = "Fakaka-Channel-Signature"
 )
 
-// ChannelAPIAuthMiddleware 渠道 API 签名鉴权中间件
+// ChannelAPIAuthMiddleware 渠道 API 签名鉴权中间件（签名算法与上游协议同为 v1.1）
 func ChannelAPIAuthMiddleware(container *container.Container) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		channelKey := c.GetHeader(channelHeaderKey)
 		timestampStr := c.GetHeader(channelHeaderTimestamp)
+		nonce := c.GetHeader(channelHeaderNonce)
 		signature := c.GetHeader(channelHeaderSignature)
 
-		if channelKey == "" || timestampStr == "" || signature == "" {
+		if channelKey == "" || timestampStr == "" || nonce == "" || signature == "" {
 			response.ChannelError(c, http.StatusUnauthorized, response.CodeUnauthorized, i18n.T(i18n.ResolveLocale(c), "error.unauthorized"), "channel_client_unauthorized")
 			c.Abort()
 			return
 		}
 
-		timestamp, err := upstream.ParseTimestamp(timestampStr)
+		if !protocol.IsNonceValid(nonce) {
+			response.ChannelError(c, http.StatusUnauthorized, response.CodeUnauthorized, i18n.T(i18n.ResolveLocale(c), "error.unauthorized"), "channel_client_unauthorized")
+			c.Abort()
+			return
+		}
+
+		timestamp, err := protocol.ParseTimestamp(timestampStr)
 		if err != nil {
 			response.ChannelError(c, http.StatusUnauthorized, response.CodeUnauthorized, i18n.T(i18n.ResolveLocale(c), "error.unauthorized"), "channel_client_unauthorized")
 			c.Abort()
@@ -63,7 +71,7 @@ func ChannelAPIAuthMiddleware(container *container.Container) gin.HandlerFunc {
 		path := c.Request.URL.Path
 
 		client, err := container.ChannelClientService.VerifyChannelSignature(
-			channelKey, signature, timestamp, method, path, body,
+			channelKey, signature, timestamp, nonce, method, path, body,
 		)
 		if err != nil {
 			switch err {
@@ -79,6 +87,13 @@ func ChannelAPIAuthMiddleware(container *container.Container) gin.HandlerFunc {
 				logger.Errorw("channel_auth_error", "error", err)
 				response.ChannelError(c, http.StatusInternalServerError, response.CodeInternal, i18n.T(i18n.ResolveLocale(c), "error.internal_error"), "internal_error")
 			}
+			c.Abort()
+			return
+		}
+
+		// Nonce 窗口内查重防重放：签名验证通过后再登记，避免无效请求污染存储
+		if !protocol.DefaultNonceStore.Put(nonce, 0) {
+			response.ChannelError(c, http.StatusUnauthorized, response.CodeUnauthorized, i18n.T(i18n.ResolveLocale(c), "error.unauthorized"), "channel_client_unauthorized")
 			c.Abort()
 			return
 		}

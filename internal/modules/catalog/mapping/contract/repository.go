@@ -9,6 +9,7 @@ import (
 // ListFilter 是商品映射列表筛选条件。
 type ListFilter struct {
 	ConnectionID   uint
+	LocalProductID uint
 	UpstreamStatus string
 	ProductStatus  string
 	Search         string
@@ -19,7 +20,10 @@ type ListFilter struct {
 // MappingRepository 是商品映射持久化端口。
 type MappingRepository interface {
 	GetByID(id uint) (*mappingdomain.Mapping, error)
+	// GetByLocalProductID 返回该商品优先级最高的货源；多货源聚合请用 ListActiveByLocalProductID。
 	GetByLocalProductID(productID uint) (*mappingdomain.Mapping, error)
+	// ListActiveByLocalProductID 返回该商品全部启用中的货源，按优先级升序。
+	ListActiveByLocalProductID(productID uint) ([]mappingdomain.Mapping, error)
 	GetByConnectionAndUpstreamID(connectionID, upstreamProductID uint) (*mappingdomain.Mapping, error)
 	Create(mapping *mappingdomain.Mapping) error
 	Update(mapping *mappingdomain.Mapping) error
@@ -37,7 +41,10 @@ type MappingRepository interface {
 
 // SKUMappingRepository 是 SKU 映射持久化端口。
 type SKUMappingRepository interface {
+	// GetByLocalSKUID 返回该 SKU 优先级最高货源的映射；多货源请用 ListByLocalSKUID。
 	GetByLocalSKUID(skuID uint) (*mappingdomain.SKUMapping, error)
+	// ListByLocalSKUID 返回该 SKU 在各货源下的映射，按货源优先级升序。
+	ListByLocalSKUID(skuID uint) ([]mappingdomain.SKUMapping, error)
 	ListByProductMapping(productMappingID uint) ([]mappingdomain.SKUMapping, error)
 	ListByProductMappingIDs(productMappingIDs []uint) ([]mappingdomain.SKUMapping, error)
 	Create(mapping *mappingdomain.SKUMapping) error

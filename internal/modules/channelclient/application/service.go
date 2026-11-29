@@ -10,7 +10,7 @@ import (
 	"github.com/Fakaka/internal/crypto"
 	channelclientcontract "github.com/Fakaka/internal/modules/channelclient/contract"
 	channelclientdomain "github.com/Fakaka/internal/modules/channelclient/domain"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 )
 
 // Service 渠道客户端业务服务。
@@ -331,11 +331,10 @@ func (s *Service) DecryptChannelSecret(client *channelclientdomain.Client) (stri
 	return crypto.Decrypt(s.encKey, client.ChannelSecret)
 }
 
-// VerifyChannelSignature 验证渠道签名
-// 复用 upstream/signer.go 的 HMAC-SHA256 签名算法
-func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64, method, path string, body []byte) (*channelclientdomain.Client, error) {
+// VerifyChannelSignature 验证渠道签名（v1.1：六行原文 HMAC-SHA256 + Nonce）
+func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64, nonce, method, path string, body []byte) (*channelclientdomain.Client, error) {
 	// 验证时间戳
-	if !upstream.IsTimestampValid(timestamp) {
+	if !protocol.IsTimestampValid(timestamp) {
 		return nil, ErrTimestampExpired
 	}
 
@@ -357,8 +356,8 @@ func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64,
 		return nil, fmt.Errorf("decrypt channel secret: %w", err)
 	}
 
-	// 验证签名（复用 upstream.Verify）
-	if !upstream.Verify(plainSecret, method, path, signature, timestamp, body) {
+	// 验证签名（复用 protocol.Verify）
+	if !protocol.Verify(plainSecret, method, path, signature, timestamp, nonce, body) {
 		return nil, ErrSignatureInvalid
 	}
 

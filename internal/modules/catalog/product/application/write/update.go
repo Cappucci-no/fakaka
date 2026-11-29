@@ -102,7 +102,8 @@ func (s *WriteService) Update(id string, input CreateProductInput) (*productdoma
 	if fulfillmentType == "" {
 		return nil, productcontract.ErrFulfillmentInvalid
 	}
-	// 对接商品的真实交付类型必须保持 upstream，后台返回的 auto/manual 仅用于展示。
+	// 对接商品的真实交付类型必须保持 upstream：后台把上游交付方式放在只读字段
+	// upstream_fulfillment_type 里，编辑表单回传的 auto/manual 一律丢弃。
 	if product.IsMapped {
 		fulfillmentType = constants.FulfillmentTypeUpstream
 	}

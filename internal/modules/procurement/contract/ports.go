@@ -4,6 +4,7 @@ import (
 	"time"
 
 	procurementdomain "github.com/Fakaka/internal/modules/procurement/domain"
+	"github.com/Fakaka/internal/shared/money"
 )
 
 type Repository interface {
@@ -25,12 +26,33 @@ type OrderRepository interface {
 	UpdateStatus(id uint, status string, updates map[string]interface{}) error
 }
 
+// ProductSource 是一条货源快照：某个供货商能供给这个本地商品，以及对应的 SKU 映射。
+// 采购时按 Priority 升序、同优先级按成本升序挑选。
+type ProductSource struct {
+	MappingID         uint
+	ConnectionID      uint
+	UpstreamProductID uint
+	Priority          int
+	SKUs              []SourceSKU
+}
+
+// SourceSKU 是某条货源下单个本地 SKU 的上游对应关系。
+type SourceSKU struct {
+	LocalSKUID    uint
+	UpstreamSKUID uint
+	Price         money.Amount
+	Stock         int
+	Active        bool
+}
+
 type ProductMappingReader interface {
-	FindConnectionID(productID uint) (connectionID uint, found bool, err error)
+	// ListSources 返回该商品全部启用中的货源（含 SKU 映射），按优先级升序。
+	ListSources(productID uint) ([]ProductSource, error)
 }
 
 type SKUMappingReader interface {
-	FindUpstreamSKUID(skuID uint) (upstreamSKUID uint, found bool, err error)
+	// FindUpstreamSKUID 在指定货源下查找本地 SKU 对应的上游 SKU。
+	FindUpstreamSKUID(mappingID, localSKUID uint) (upstreamSKUID uint, found bool, err error)
 }
 
 type ConnectionProvider interface {

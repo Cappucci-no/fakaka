@@ -585,8 +585,9 @@ type supersededProcurementOrderReference struct {
 func (supersededProcurementOrderReference) TableName() string { return "orders" }
 
 type procurementOrderIndexSchema struct {
-	ID              uint       `gorm:"primarykey"`
-	ConnectionID    uint       `gorm:"index"`
+	ID               uint `gorm:"primarykey"`
+	ConnectionID     uint `gorm:"index"`
+	ProductMappingID uint `gorm:"index"`
 	LocalOrderID    uint       `gorm:"index"`
 	LocalOrderNo    string     `gorm:"index"`
 	UpstreamOrderNo string     `gorm:"index"`

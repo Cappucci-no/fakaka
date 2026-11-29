@@ -49,6 +49,7 @@ import {
   ImageIcon,
   Database,
   Network,
+  PanelsTopLeft,
 } from 'lucide-vue-next'
 import { Menu } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -466,6 +467,12 @@ const navGroups = computed<NavGroup[]>(() => {
           label: t('admin.navItems.siteConnections'),
           to: '/site-connections',
           icon: Link,
+          permission: 'GET:/admin/site-connections',
+        },
+        {
+          label: t('admin.navItems.supplierConsole'),
+          to: '/supplier-console',
+          icon: PanelsTopLeft,
           permission: 'GET:/admin/site-connections',
         },
         {

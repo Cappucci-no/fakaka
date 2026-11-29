@@ -36,7 +36,7 @@ func (r *SKUMappingStore) BindTx(tx *gorm.DB) mappingcontract.SKUMappingReposito
 
 func (r *SKUMappingStore) GetByLocalSKUID(skuID uint) (*mappingdomain.SKUMapping, error) {
 	var m mappingdomain.SKUMapping
-	if err := r.db.Where("deleted_at IS NULL AND local_sku_id = ?", skuID).First(&m).Error; err != nil {
+	if err := r.byLocalSKU(skuID).Take(&m).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
@@ -45,12 +45,43 @@ func (r *SKUMappingStore) GetByLocalSKUID(skuID uint) (*mappingdomain.SKUMapping
 	return &m, nil
 }
 
+func (r *SKUMappingStore) ListByLocalSKUID(skuID uint) ([]mappingdomain.SKUMapping, error) {
+	var mappings []mappingdomain.SKUMapping
+	if err := r.byLocalSKU(skuID).Find(&mappings).Error; err != nil {
+		return nil, err
+	}
+	return mappings, nil
+}
+
+// byLocalSKU 按本地 SKU 查映射，并按所属货源优先级排序，
+// 让「取第一条」的旧语义自然退化为「最优先货源」。
+func (r *SKUMappingStore) byLocalSKU(skuID uint) *gorm.DB {
+	return r.db.Table("sku_mappings").
+		Select("sku_mappings.*").
+		Joins("JOIN product_mappings ON product_mappings.id = sku_mappings.product_mapping_id AND product_mappings.deleted_at IS NULL").
+		Where("sku_mappings.deleted_at IS NULL AND sku_mappings.local_sku_id = ?", skuID).
+		Order("product_mappings.priority ASC, product_mappings.id ASC, sku_mappings.id ASC")
+}
+
 func (r *SKUMappingStore) ListByProductMapping(productMappingID uint) ([]mappingdomain.SKUMapping, error) {
 	var mappings []mappingdomain.SKUMapping
 	if err := r.db.Where("deleted_at IS NULL AND product_mapping_id = ?", productMappingID).Find(&mappings).Error; err != nil {
 		return nil, err
 	}
 	return mappings, nil
+}
+
+// GetByProductMappingAndLocalSKU 在指定货源下查本地 SKU 的上游映射。
+func (r *SKUMappingStore) GetByProductMappingAndLocalSKU(productMappingID, localSKUID uint) (*mappingdomain.SKUMapping, error) {
+	var m mappingdomain.SKUMapping
+	if err := r.db.Where("deleted_at IS NULL AND product_mapping_id = ? AND local_sku_id = ?", productMappingID, localSKUID).
+		First(&m).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &m, nil
 }
 
 func (r *SKUMappingStore) ListByProductMappingIDs(productMappingIDs []uint) ([]mappingdomain.SKUMapping, error) {

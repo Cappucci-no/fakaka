@@ -12,7 +12,7 @@ import (
 	"github.com/Fakaka/internal/logger"
 	procurementcontract "github.com/Fakaka/internal/modules/procurement/contract"
 	"github.com/Fakaka/internal/shared/jsonmap"
-	upstreamadapter "github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 )
@@ -35,23 +35,29 @@ type callbackPayload struct {
 
 // HandleCallback POST /api/v1/upstream/callback (A 站点接收 B 站回调)
 func (h *Handler) HandleCallback(c *gin.Context) {
-	// ---- 签名验证 ----
-	apiKey := c.GetHeader(upstreamadapter.HeaderApiKey)
-	timestampStr := c.GetHeader(upstreamadapter.HeaderTimestamp)
-	signature := c.GetHeader(upstreamadapter.HeaderSignature)
+	// ---- 签名验证（Dujiao-Next v1.1）----
+	apiKey := c.GetHeader(protocol.HeaderAPIKey)
+	timestampStr := c.GetHeader(protocol.HeaderTimestamp)
+	nonce := c.GetHeader(protocol.HeaderNonce)
+	signature := c.GetHeader(protocol.HeaderSignature)
 
-	if apiKey == "" || timestampStr == "" || signature == "" {
+	if apiKey == "" || timestampStr == "" || nonce == "" || signature == "" {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "missing authentication headers"})
 		return
 	}
 
-	timestamp, err := upstreamadapter.ParseTimestamp(timestampStr)
+	if !protocol.IsNonceValid(nonce) {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "invalid nonce"})
+		return
+	}
+
+	timestamp, err := protocol.ParseTimestamp(timestampStr)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "invalid timestamp"})
 		return
 	}
 
-	if !upstreamadapter.IsTimestampValid(timestamp) {
+	if !protocol.IsTimestampValid(timestamp) {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "timestamp expired"})
 		return
 	}
@@ -91,9 +97,21 @@ func (h *Handler) HandleCallback(c *gin.Context) {
 		apiSecret = decrypted
 	}
 
-	if !upstreamadapter.Verify(apiSecret, "POST", "/api/v1/upstream/callback", signature, timestamp, body) {
+	// v1.1 签名原文包含实际收到的 URL 路径及原始查询串（经过反代时需保持路径未被改写）
+	target := c.Request.URL.Path
+	if c.Request.URL.RawQuery != "" {
+		target += "?" + c.Request.URL.RawQuery
+	}
+	if !protocol.Verify(apiSecret, "POST", target, signature, timestamp, nonce, body) {
 		logger.Warnw("upstream_callback_signature_invalid", "api_key", apiKey)
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "signature verification failed"})
+		return
+	}
+
+	// Nonce 窗口内查重防重放；重复投递（重试）每次会带新 Nonce，
+	// 而恶意重放同一报文会在这里被拒绝
+	if !protocol.DefaultNonceStore.Put(nonce, 0) {
+		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "replayed request"})
 		return
 	}
 

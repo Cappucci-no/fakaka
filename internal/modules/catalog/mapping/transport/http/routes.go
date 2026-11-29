@@ -8,6 +8,10 @@ func RegisterAdminRoutes(admin gin.IRoutes, handler *AdminHandler) {
 		panic("catalog admin product mapping routes: required dependency is nil")
 	}
 	admin.GET("/product-mappings", handler.GetProductMappings)
+	// 货源是本模块的读模型，URL 挂在商品下以对齐运营心智：一个商品看它的全部货源。
+	admin.GET("/products/:id/sources", handler.GetProductSources)
+	admin.POST("/product-mappings", handler.AttachProductSource)
+	admin.PUT("/product-mappings/:id/priority", handler.UpdateProductMappingPriority)
 	admin.GET("/product-mappings/:id", handler.GetProductMapping)
 	admin.POST("/product-mappings/import", handler.ImportUpstreamProduct)
 	admin.POST("/product-mappings/batch-import", handler.BatchImportUpstreamProducts)

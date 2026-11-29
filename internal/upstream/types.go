@@ -1,16 +1,19 @@
+// 上游对接的稳定契约：适配器接口与协议无关的 DTO。
+//
+// 分层约定：
+//   - 本包：只有接口与数据结构，不依赖任何具体协议实现；
+//   - protocol/：签名、HTTP 客户端、错误归一化等协议内核，供各适配器复用；
+//   - <协议名>/：每家上游一个子包，只做「自家 wire format → 契约 DTO」的映射；
+//     与已有协议同源的实现（仅头前缀/个别路由不同）直接复用，不重复实现；
+//   - registry/：协议注册表，新增一家上游在这里加一行。
 package upstream
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
-	siteconnectiondomain "github.com/Fakaka/internal/modules/siteconnection/domain"
-
 	productdomain "github.com/Fakaka/internal/modules/catalog/product/domain"
-
-	"github.com/Fakaka/internal/constants"
 	"github.com/Fakaka/internal/shared/jsonmap"
 )
 
@@ -110,6 +113,22 @@ type UpstreamSKU struct {
 	IsActive      bool         `json:"is_active"`
 }
 
+// UpstreamQuoteReq 报价请求：不扣余额、不预占库存的精确整单报价。
+type UpstreamQuoteReq struct {
+	SKUID    uint `json:"sku_id"`
+	Quantity int  `json:"quantity"`
+}
+
+// UpstreamQuote 报价结果。amount 是整单总价，不是单价。
+type UpstreamQuote struct {
+	Amount        string `json:"amount"`
+	Currency      string `json:"currency"`
+	Quantity      int    `json:"quantity"`
+	SKUID         uint   `json:"sku_id"`
+	PricingPolicy string `json:"pricing_policy,omitempty"`
+	ReservesStock bool   `json:"reserves_stock,omitempty"`
+}
+
 // CreateUpstreamOrderReq 创建上游采购单请求
 type CreateUpstreamOrderReq struct {
 	SKUID             uint         `json:"sku_id"`
@@ -118,6 +137,10 @@ type CreateUpstreamOrderReq struct {
 	DownstreamOrderNo string       `json:"downstream_order_no"`
 	TraceID           string       `json:"trace_id"`
 	CallbackURL       string       `json:"callback_url"`
+	// ExpectedAmount quote 返回的整单精确金额（十进制字符串，强烈建议携带）。
+	// 与上游当前金额不一致时返回 price_changed 不扣款，防止报价后价格变动造成错扣。
+	// 旧协议无此字段，留空则跳过该校验。
+	ExpectedAmount string `json:"expected_amount,omitempty"`
 }
 
 // CreateUpstreamOrderResp 创建上游采购单响应
@@ -168,6 +191,9 @@ type Adapter interface {
 	// GetProduct 获取单个商品详情
 	GetProduct(ctx context.Context, productID uint) (*UpstreamProduct, error)
 
+	// Quote 精确报价（v1.1 协议新增；旧协议上游返回 404，调用方应降级处理）
+	Quote(ctx context.Context, req UpstreamQuoteReq) (*UpstreamQuote, error)
+
 	// CreateOrder 发起采购单
 	CreateOrder(ctx context.Context, req CreateUpstreamOrderReq) (*CreateUpstreamOrderResp, error)
 
@@ -179,14 +205,4 @@ type Adapter interface {
 
 	// DownloadImage 下载图片到本地
 	DownloadImage(ctx context.Context, imageURL string) (localPath string, err error)
-}
-
-// NewAdapter 根据协议类型创建适配器
-func NewAdapter(conn *siteconnectiondomain.Connection, uploadsDir string) (Adapter, error) {
-	switch conn.Protocol {
-	case constants.ConnectionProtocolDujiaoNext:
-		return NewDujiaoNextAdapter(conn, uploadsDir), nil
-	default:
-		return nil, fmt.Errorf("unsupported protocol: %s", conn.Protocol)
-	}
 }
