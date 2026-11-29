@@ -1730,6 +1730,10 @@
     "fulfillmentType": "類型",
     "fulfillmentStatus": "狀態",
     "instructionsTitle": "使用說明",
+    "redeemTitle": "充值指引",
+    "redeemPlatform": "充值平台",
+    "redeemFieldLabel": "需要填寫",
+    "redeemGo": "開啟充值頁面 →",
     "fulfillmentTypes": {
       "manual": "人工交付",
       "auto": "自動交付"

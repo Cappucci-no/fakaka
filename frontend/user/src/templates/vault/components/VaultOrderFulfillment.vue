@@ -41,6 +41,19 @@
     </div>
     <pre v-else class="mt-1 whitespace-pre-wrap break-all rounded-sm border bg-secondary p-3 font-mono text-[12.5px] text-muted-foreground">{{ fulfillment.payload }}</pre>
 
+    <div v-if="fulfillment.redeem_guide" class="mt-3 rounded-md border bg-secondary p-4">
+      <div class="mb-2 flex items-center gap-2 text-[13px] font-bold text-foreground">
+        <Info class="h-4 w-4" />
+        {{ t('orderDetail.redeemTitle') }}
+      </div>
+      <div class="grid gap-1 break-words text-[13px] text-muted-foreground">
+        <div v-if="fulfillment.redeem_guide.platform">{{ t('orderDetail.redeemPlatform') }}：{{ fulfillment.redeem_guide.platform }}</div>
+        <div v-if="fulfillment.redeem_guide.field_label">{{ t('orderDetail.redeemFieldLabel') }}：{{ fulfillment.redeem_guide.field_label }}</div>
+        <div v-if="fulfillment.redeem_guide.note">{{ fulfillment.redeem_guide.note }}</div>
+        <a v-if="fulfillment.redeem_guide.url" :href="fulfillment.redeem_guide.url" target="_blank" rel="noopener noreferrer"
+          class="inline-block font-semibold text-primary hover:underline break-all">{{ t('orderDetail.redeemGo') }}</a>
+      </div>
+    </div>
     <div v-if="fulfillment.status === 'delivered' && instructionBlocks(items).length" class="mt-1.5 grid gap-2.5">
       <div v-for="(block, bi) in instructionBlocks(items)" :key="bi" class="rounded-md border border-primary/20 bg-primary/10 p-3.5">
         <div class="mb-2 flex items-center gap-2 text-[13px] font-bold text-primary"><Info class="h-4 w-4" /> {{ t('orderDetail.instructionsTitle') }}</div>

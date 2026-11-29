@@ -145,6 +145,19 @@
               >
                 {{ child.fulfillment.payload }}
               </div>
+              <div v-if="child.fulfillment.redeem_guide" class="mt-3 rounded-[12px] border bg-card p-4">
+                <div class="mb-2 flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <Info class="h-3.5 w-3.5" />
+                  {{ t('orderDetail.redeemTitle') }}
+                </div>
+                <div class="space-y-1 break-words text-xs text-muted-foreground">
+                  <div v-if="child.fulfillment.redeem_guide.platform">{{ t('orderDetail.redeemPlatform') }}：{{ child.fulfillment.redeem_guide.platform }}</div>
+                  <div v-if="child.fulfillment.redeem_guide.field_label">{{ t('orderDetail.redeemFieldLabel') }}：{{ child.fulfillment.redeem_guide.field_label }}</div>
+                  <div v-if="child.fulfillment.redeem_guide.note">{{ child.fulfillment.redeem_guide.note }}</div>
+                  <a v-if="child.fulfillment.redeem_guide.url" :href="child.fulfillment.redeem_guide.url" target="_blank" rel="noopener noreferrer"
+                    class="inline-block font-semibold text-primary hover:underline break-all">{{ t('orderDetail.redeemGo') }}</a>
+                </div>
+              </div>
               <div v-if="child.fulfillment.status === 'delivered' && instructionBlocks(child.items).length" class="mt-3 space-y-2.5">
                 <div
                   v-for="(block, bi) in instructionBlocks(child.items)"
@@ -224,6 +237,19 @@
         {{ order.fulfillment.payload }}
       </div>
 
+      <div v-if="order.fulfillment.redeem_guide" class="mt-3 rounded-[14px] border bg-background p-4">
+        <div class="mb-2 flex items-center gap-1.5 text-xs font-bold text-foreground">
+          <Info class="h-3.5 w-3.5" />
+          {{ t('orderDetail.redeemTitle') }}
+        </div>
+        <div class="space-y-1 break-words text-xs text-muted-foreground">
+          <div v-if="order.fulfillment.redeem_guide.platform">{{ t('orderDetail.redeemPlatform') }}：{{ order.fulfillment.redeem_guide.platform }}</div>
+          <div v-if="order.fulfillment.redeem_guide.field_label">{{ t('orderDetail.redeemFieldLabel') }}：{{ order.fulfillment.redeem_guide.field_label }}</div>
+          <div v-if="order.fulfillment.redeem_guide.note">{{ order.fulfillment.redeem_guide.note }}</div>
+          <a v-if="order.fulfillment.redeem_guide.url" :href="order.fulfillment.redeem_guide.url" target="_blank" rel="noopener noreferrer"
+            class="inline-block font-semibold text-primary hover:underline break-all">{{ t('orderDetail.redeemGo') }}</a>
+        </div>
+      </div>
       <div v-if="order.fulfillment.status === 'delivered' && instructionBlocks(order.items).length" class="mt-4 space-y-3">
         <div v-for="(block, bi) in instructionBlocks(order.items)" :key="`at-order-inst-${bi}`" class="rounded-[14px] border bg-background p-4">
           <div class="mb-2 flex items-center gap-1.5 text-xs font-bold text-foreground">

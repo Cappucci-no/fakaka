@@ -1730,6 +1730,10 @@
     "fulfillmentType": "Type",
     "fulfillmentStatus": "Status",
     "instructionsTitle": "Usage instructions",
+    "redeemTitle": "Top-up instructions",
+    "redeemPlatform": "Platform",
+    "redeemFieldLabel": "Provide",
+    "redeemGo": "Open top-up page →",
     "fulfillmentTypes": {
       "manual": "Manual",
       "auto": "Auto"

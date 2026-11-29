@@ -1678,6 +1678,10 @@
     "fulfillmentType": "类型",
     "fulfillmentStatus": "状态",
     "instructionsTitle": "使用说明",
+    "redeemTitle": "充值指引",
+    "redeemPlatform": "充值平台",
+    "redeemFieldLabel": "需要填写",
+    "redeemGo": "打开充值页面 →",
     "fulfillmentTypes": {
       "manual": "人工交付",
       "auto": "自动交付"
