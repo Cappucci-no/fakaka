@@ -19,6 +19,7 @@ import ListPagination from '@/components/ListPagination.vue'
 import type { ListFetchOptions } from '@/composables/useListRefresh'
 import { confirmAction } from '@/utils/confirm'
 import ProductEditModal from './components/ProductEditModal.vue'
+import ProductSourcesModal from './components/ProductSourcesModal.vue'
 import { buildAdminCategoryPath, createAdminCategoryMap, createAdminCategoryChildCountMap, flattenAdminCategories, isAdminProductCategorySelectable } from '@/utils/category'
 import { formatWholesaleTierScopeLabel, wholesaleTierScopeValue } from '@/utils/wholesalePricing'
 
@@ -34,6 +35,9 @@ const router = useRouter()
 
 const showModal = ref(false)
 const editingProductId = ref<number | null>(null)
+const showSourcesModal = ref(false)
+const sourcesProductId = ref<number | null>(null)
+const sourcesProductTitle = ref('')
 const editingSortId = ref<number | null>(null)
 const editingSortValue = ref('')
 const editingCategoryId = ref<number | null>(null)
@@ -204,6 +208,28 @@ const formatAutoStockSummary = (product: AdminProduct) => {
   return t('admin.products.stock.summary', { total, locked, sold, available })
 }
 
+// 对接商品的交付方式与库存由上游决定：后端只读字段 upstream_* 给出买家视角的取值，
+// fulfillment_type 保持存储口径（upstream），避免编辑表单把展示值写回数据库。
+const hasUpstreamFacts = (product: AdminProduct) => Boolean(product?.upstream_fulfillment_type)
+
+const effectiveFulfillmentType = (product: AdminProduct) => product?.upstream_fulfillment_type || product?.fulfillment_type
+
+const fulfillmentTypeText = (product: AdminProduct) => {
+  const type = effectiveFulfillmentType(product)
+  if (type === 'auto') return t('admin.products.fulfillmentType.auto')
+  if (type === 'charge_code') return t('admin.products.fulfillmentType.chargeCode')
+  if (type === 'upstream') return t('admin.products.fulfillmentType.upstream')
+  return t('admin.products.fulfillmentType.manual')
+}
+
+const formatUpstreamStockSummary = (product: AdminProduct) => {
+  const remaining = Number(product?.upstream_stock ?? 0)
+  if (remaining < 0) {
+    return t('admin.products.stock.unlimited')
+  }
+  return t('admin.products.stock.upstreamSummary', { remaining: Math.max(remaining, 0) })
+}
+
 const purchaseTypeBadgeClass = (product: AdminProduct) => {
   return product?.purchase_type === 'guest'
     ? 'border-sky-200 bg-sky-50 text-sky-700'
@@ -211,9 +237,10 @@ const purchaseTypeBadgeClass = (product: AdminProduct) => {
 }
 
 const fulfillmentTypeBadgeClass = (product: AdminProduct) => {
-  return product?.fulfillment_type === 'auto'
-    ? 'border-violet-200 bg-violet-50 text-violet-700'
-    : 'border-amber-200 bg-amber-50 text-amber-700'
+  const type = effectiveFulfillmentType(product)
+  if (type === 'auto') return 'border-violet-200 bg-violet-50 text-violet-700'
+  if (type === 'upstream') return 'border-indigo-200 bg-indigo-50 text-indigo-700'
+  return 'border-amber-200 bg-amber-50 text-amber-700'
 }
 
 // 返利比例：null/缺省 = 继承全站，0 = 不参与，其余为商品级自定义比例。
@@ -237,20 +264,12 @@ const affiliateBadgeText = (product: AdminProduct) => {
   return t('admin.products.affiliate.custom', { rate })
 }
 
-const manualStockBadgeClass = (product: AdminProduct) => {
-  const total = resolveManualStockMetrics(product).total
-  if (total === -1) {
+// 库存徽章只看「还能卖多少」：负数表示无限，0 表示售罄。
+const stockBadgeClass = (remaining: number) => {
+  if (remaining < 0) {
     return 'border-zinc-200 bg-zinc-50 text-zinc-700'
   }
-  if (total <= 0) {
-    return 'border-rose-200 bg-rose-50 text-rose-700'
-  }
-  return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-}
-
-const autoStockBadgeClass = (product: AdminProduct) => {
-  const available = toSafeInt(product?.auto_stock_available)
-  if (available <= 0) {
+  if (remaining <= 0) {
     return 'border-rose-200 bg-rose-50 text-rose-700'
   }
   return 'border-emerald-200 bg-emerald-50 text-emerald-700'
@@ -402,8 +421,19 @@ const openEditById = (rawId: unknown) => {
   showModal.value = true
 }
 
+const openSourcesModal = (product: AdminProduct) => {
+  sourcesProductId.value = product.id
+  sourcesProductTitle.value = getLocalizedText(product.title)
+  showSourcesModal.value = true
+}
+
 const handleModalSuccess = () => {
   fetchProducts()
+}
+
+// 货源变更会影响商品的交付类型、映射标记与库存展示，关闭后刷新列表。
+const handleSourcesVisibility = (open: boolean) => {
+  if (!open) fetchProducts()
 }
 
 const handleDelete = async (product: AdminProduct) => {
@@ -694,7 +724,7 @@ watch(
                       {{ product.purchase_type === 'guest' ? t('admin.products.purchaseType.guest') : t('admin.products.purchaseType.member') }}
                     </span>
                     <span class="rounded-full border px-2 py-0.5 text-[11px]" :class="fulfillmentTypeBadgeClass(product)">
-                      {{ product.fulfillment_type === 'auto' ? t('admin.products.fulfillmentType.auto') : t('admin.products.fulfillmentType.manual') }}
+                      {{ fulfillmentTypeText(product) }}
                     </span>
                     <span
                       v-if="product.is_mapped"
@@ -709,16 +739,23 @@ watch(
                       {{ affiliateBadgeText(product) }}
                     </span>
                     <span
-                      v-if="product.fulfillment_type === 'manual'"
+                      v-if="hasUpstreamFacts(product)"
                       class="rounded-full border px-2 py-0.5 text-[11px]"
-                      :class="manualStockBadgeClass(product)"
+                      :class="stockBadgeClass(Number(product.upstream_stock ?? 0))"
+                    >
+                      {{ formatUpstreamStockSummary(product) }}
+                    </span>
+                    <span
+                      v-else-if="product.fulfillment_type === 'manual'"
+                      class="rounded-full border px-2 py-0.5 text-[11px]"
+                      :class="stockBadgeClass(resolveManualStockMetrics(product).total)"
                     >
                       {{ formatManualStockSummary(product) }}
                     </span>
                     <span
-                      v-if="product.fulfillment_type === 'auto'"
+                      v-else-if="product.fulfillment_type === 'auto'"
                       class="rounded-full border px-2 py-0.5 text-[11px]"
-                      :class="autoStockBadgeClass(product)"
+                      :class="stockBadgeClass(toSafeInt(product.auto_stock_available))"
                     >
                       {{ formatAutoStockSummary(product) }}
                     </span>
@@ -805,6 +842,7 @@ watch(
             <TableCell class="px-6 py-4 text-right">
               <div class="flex flex-wrap items-center justify-end gap-2">
                 <Button size="sm" variant="outline" @click="openEditById(product.id)">{{ t('admin.products.actions.edit') }}</Button>
+                <Button size="sm" variant="outline" @click="openSourcesModal(product)">{{ t('admin.productSources.button') }}</Button>
                 <Button size="sm" variant="destructive" @click="handleDelete(product)">{{ t('admin.products.actions.delete') }}</Button>
               </div>
             </TableCell>
@@ -830,6 +868,14 @@ watch(
       :site-currency="siteCurrency"
       :supported-locales="['zh-CN', 'zh-TW', 'en-US']"
       @success="handleModalSuccess"
+    />
+
+    <ProductSourcesModal
+      v-model="showSourcesModal"
+      :product-id="sourcesProductId"
+      :product-title="sourcesProductTitle"
+      :site-currency="siteCurrency"
+      @update:model-value="handleSourcesVisibility"
     />
   </div>
 </template>

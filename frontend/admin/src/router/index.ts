@@ -304,6 +304,12 @@ const routes = [
         meta: { permission: 'GET:/admin/site-connections' },
       },
       {
+        path: 'supplier-console',
+        name: 'supplier-console',
+        component: () => import('@/views/admin/SupplierConsole.vue'),
+        meta: { permission: 'GET:/admin/site-connections' },
+      },
+      {
         path: 'product-mappings',
         name: 'product-mappings',
         component: () => import('@/views/admin/ProductMappings.vue'),

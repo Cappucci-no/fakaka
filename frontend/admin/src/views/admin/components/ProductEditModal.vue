@@ -37,6 +37,9 @@ const isEditing = ref(false)
 const originalManualStockTotal = ref<number | null>(null)
 const paymentChannels = ref<AdminPaymentChannel[]>([])
 const editingIsMapped = ref(false)
+// 对接商品的交付方式与库存由上游决定，这里只做只读展示（存储口径仍是 upstream）。
+const editingUpstreamFulfillmentType = ref('')
+const editingUpstreamStock = ref(0)
 const initialCategoryID = ref<number | null>(null)
 const newTag = ref('')
 const currentLang = ref('zh-CN')
@@ -296,6 +299,24 @@ const resolveManualStockMetrics = (product: AdminProduct) => {
   const total = activeRows.reduce((sum: number, item: AdminProductSKU) => sum + toSafeStockTotal(item?.manual_stock_total), 0)
   return { total, locked, sold }
 }
+
+// 对接商品的交付方式与库存只读展示：上游只区分自动/人工两种交付。
+// 货源全部停用时后端不下发该字段，此时给一个中性占位符。
+const upstreamFulfillmentText = computed(() => {
+  if (!editingUpstreamFulfillmentType.value) {
+    return '—'
+  }
+  return editingUpstreamFulfillmentType.value === 'auto'
+    ? t('admin.products.fulfillmentType.auto')
+    : t('admin.products.fulfillmentType.manual')
+})
+
+const upstreamStockText = computed(() => {
+  if (editingUpstreamStock.value < 0) {
+    return t('admin.products.stock.unlimited')
+  }
+  return t('admin.products.stock.upstreamSummary', { remaining: editingUpstreamStock.value })
+})
 
 const createManualFormField = () => ({
   key: '',
@@ -564,6 +585,8 @@ const resetForm = () => {
     sort_order: 0,
     manual_form_schema: { fields: [] },
   })
+  editingUpstreamFulfillmentType.value = ''
+  editingUpstreamStock.value = 0
 }
 
 const populateForm = (product: AdminProduct) => {
@@ -614,6 +637,8 @@ const populateForm = (product: AdminProduct) => {
     sort_order: Number(product.sort_order || 0),
     manual_form_schema: parseManualFormSchemaForEdit(product.manual_form_schema),
   })
+  editingUpstreamFulfillmentType.value = product.upstream_fulfillment_type || ''
+  editingUpstreamStock.value = Number(product.upstream_stock ?? 0)
 }
 
 const closeModal = () => {
@@ -896,13 +921,21 @@ watch(
 
           <div class="col-span-1">
             <label class="block text-xs font-medium text-muted-foreground mb-1.5">{{ t('admin.products.form.fulfillmentType') }}</label>
-            <Select v-model="form.fulfillment_type" :disabled="editingIsMapped">
+            <div
+              v-if="editingIsMapped"
+              class="flex h-9 items-center justify-between rounded-md border border-border bg-muted/40 px-3 text-sm"
+            >
+              <span class="text-foreground">{{ t('admin.products.fulfillmentType.upstream') }}</span>
+              <span class="text-xs text-muted-foreground">{{ upstreamFulfillmentText }}</span>
+            </div>
+            <Select v-else v-model="form.fulfillment_type">
               <SelectTrigger class="h-9 w-full">
                 <SelectValue :placeholder="t('admin.products.fulfillmentType.manual')" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="manual">{{ t('admin.products.fulfillmentType.manual') }}</SelectItem>
                 <SelectItem value="auto">{{ t('admin.products.fulfillmentType.auto') }}</SelectItem>
+                <SelectItem value="charge_code">{{ t('admin.products.fulfillmentType.chargeCode') }}</SelectItem>
               </SelectContent>
             </Select>
             <p v-if="editingIsMapped" class="mt-1 text-xs text-indigo-600">{{ t('admin.products.mappedFulfillmentLocked') }}</p>
@@ -910,17 +943,25 @@ watch(
 
           <div class="col-span-1">
             <label class="block text-xs font-medium text-muted-foreground mb-1.5">{{ t('admin.products.form.manualStockTotal') }}</label>
-            <Input
-              v-model.number="form.manual_stock_total"
-              type="number"
-              min="-1"
-              :placeholder="t('admin.products.form.manualStockTotalPlaceholder')"
-              :disabled="form.skus.length > 0"
-            />
-            <p v-if="form.skus.length > 0" class="mt-1 text-xs text-muted-foreground">
-              {{ t('admin.products.form.manualStockTotalSkuTip') }}
-            </p>
-            <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('admin.products.form.manualStockTotalTip') }}</p>
+            <div
+              v-if="editingIsMapped"
+              class="flex h-9 items-center rounded-md border border-border bg-muted/40 px-3 text-sm text-foreground"
+            >
+              {{ upstreamStockText }}
+            </div>
+            <template v-else>
+              <Input
+                v-model.number="form.manual_stock_total"
+                type="number"
+                min="-1"
+                :placeholder="t('admin.products.form.manualStockTotalPlaceholder')"
+                :disabled="form.skus.length > 0"
+              />
+              <p v-if="form.skus.length > 0" class="mt-1 text-xs text-muted-foreground">
+                {{ t('admin.products.form.manualStockTotalSkuTip') }}
+              </p>
+              <p v-else class="mt-1 text-xs text-muted-foreground">{{ t('admin.products.form.manualStockTotalTip') }}</p>
+            </template>
           </div>
 
           <div v-if="form.fulfillment_type === 'manual' || editingIsMapped" class="col-span-1 md:col-span-2 rounded-xl border border-border bg-muted/20 p-4 space-y-4">

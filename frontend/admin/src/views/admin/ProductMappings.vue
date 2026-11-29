@@ -865,7 +865,8 @@ onMounted(() => { fetchConnections(); fetchCategories(); fetchMappings() })
               <span>{{ t('productMappings.detail.upstreamId') }}: <span class="font-mono text-foreground">{{ mapping.upstream_product_id }}</span></span>
               <span>{{ t('productMappings.detail.localPrice') }}: <span class="font-mono text-foreground">{{ getLocalPriceRange(mapping) }}</span></span>
               <span>SKU: <span class="text-foreground">{{ getLocalSkuCount(mapping) }}</span></span>
-              <span>{{ t('productMappings.columns.lastSynced') }}: {{ formatTime((mapping.last_synced_at ?? mapping.last_sync_at) as string | undefined) }}</span>
+              <span>{{ t('productMappings.columns.priority') }}: <span class="font-mono text-foreground">{{ mapping.priority }}</span></span>
+              <span>{{ t('productMappings.columns.lastSynced') }}: {{ formatTime(mapping.last_synced_at) }}</span>
             </div>
           </div>
 

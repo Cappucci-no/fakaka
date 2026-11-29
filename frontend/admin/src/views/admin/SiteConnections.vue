@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { AdminSiteConnection } from '@/api/types'
+import type { AdminSiteConnection, RedeemMode } from '@/api/types'
 import IdCell from '@/components/IdCell.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -33,6 +33,7 @@ const pingingId = ref<number | null>(null)
 const form = reactive({
   name: '',
   base_url: '',
+  console_url: '',
   api_key: '',
   api_secret: '',
   protocol: 'dujiao-next',
@@ -43,6 +44,11 @@ const form = reactive({
   price_markup_percent: 0,
   price_rounding_mode: 'none',
   auto_sync_price: 'false',
+  redeem_mode: 'card_only' as RedeemMode,
+  redeem_platform: '',
+  redeem_url: '',
+  redeem_field_label: '',
+  redeem_note: '',
 })
 const reapplyingId = ref<number | null>(null)
 
@@ -112,6 +118,7 @@ const loadUpstreamCategories = async () => {
 const siteConnectionSchema = {
   name: [rules.required()],
   base_url: [rules.required(), rules.url()],
+  console_url: [rules.url()],
   api_key: [rules.required()],
 }
 const { errors, validate, clearErrors } = useFormValidation(siteConnectionSchema)
@@ -155,6 +162,7 @@ const resetForm = () => {
   Object.assign(form, {
     name: '',
     base_url: '',
+    console_url: '',
     api_key: '',
     api_secret: '',
     protocol: 'dujiao-next',
@@ -165,6 +173,11 @@ const resetForm = () => {
     price_markup_percent: 0,
     price_rounding_mode: 'none',
     auto_sync_price: 'false',
+    redeem_mode: 'card_only',
+    redeem_platform: '',
+    redeem_url: '',
+    redeem_field_label: '',
+    redeem_note: '',
   })
   resetCategoryMarkups()
 }
@@ -183,6 +196,7 @@ const openEditModal = (conn: AdminSiteConnection) => {
   Object.assign(form, {
     name: conn.name || '',
     base_url: conn.base_url || '',
+    console_url: conn.console_url || '',
     api_key: conn.api_key || '',
     api_secret: conn.api_secret || '',
     protocol: conn.protocol || 'dujiao-next',
@@ -204,6 +218,11 @@ const openEditModal = (conn: AdminSiteConnection) => {
     price_markup_percent: conn.price_markup_percent ?? 0,
     price_rounding_mode: conn.price_rounding_mode || 'none',
     auto_sync_price: conn.auto_sync_price ? 'true' : 'false',
+    redeem_mode: conn.redeem_guide?.mode || 'card_only',
+    redeem_platform: conn.redeem_guide?.platform || '',
+    redeem_url: conn.redeem_guide?.url || '',
+    redeem_field_label: conn.redeem_guide?.field_label || '',
+    redeem_note: conn.redeem_guide?.note || '',
   })
   resetCategoryMarkups(conn.category_markups)
   pricingSnapshot = pricingKey(buildPayload())
@@ -215,6 +234,15 @@ const closeModal = () => {
   clearErrors()
 }
 
+// 充值指引：只给卡密时没有「要买家填什么」这一步，避免留下无意义字段。
+const buildRedeemGuide = () => ({
+  mode: form.redeem_mode,
+  platform: form.redeem_platform.trim(),
+  url: form.redeem_url.trim(),
+  field_label: form.redeem_mode === 'card_only' ? '' : form.redeem_field_label.trim(),
+  note: form.redeem_note.trim(),
+})
+
 const buildPayload = () => {
   const intervals = form.retry_intervals
     .split(',')
@@ -223,6 +251,7 @@ const buildPayload = () => {
   return {
     name: form.name,
     base_url: form.base_url,
+    console_url: form.console_url,
     api_key: form.api_key,
     api_secret: form.api_secret,
     protocol: form.protocol,
@@ -234,6 +263,7 @@ const buildPayload = () => {
     price_rounding_mode: form.price_rounding_mode,
     auto_sync_price: form.auto_sync_price === 'true',
     category_markups: buildCategoryMarkups(),
+    redeem_guide: buildRedeemGuide(),
   }
 }
 
@@ -497,6 +527,12 @@ onMounted(() => {
               <Input v-model="form.base_url" required :placeholder="t('siteConnections.form.baseUrlPlaceholder')" />
               <p v-if="errors.base_url" class="text-xs text-destructive mt-1">{{ errors.base_url }}</p>
             </div>
+            <div class="md:col-span-2">
+              <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.consoleUrl') }}</label>
+              <Input v-model="form.console_url" :placeholder="t('siteConnections.form.consoleUrlPlaceholder')" />
+              <p class="mt-1 text-xs text-muted-foreground">{{ t('siteConnections.form.consoleUrlHint') }}</p>
+              <p v-if="errors.console_url" class="text-xs text-destructive mt-1">{{ errors.console_url }}</p>
+            </div>
             <div>
               <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.apiKey') }}</label>
               <Input v-model="form.api_key" :placeholder="t('siteConnections.form.apiKeyPlaceholder')" />
@@ -513,7 +549,8 @@ onMounted(() => {
                   <SelectValue :placeholder="t('siteConnections.form.protocolPlaceholder')" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="dujiao-next">dujiao-next</SelectItem>
+                  <SelectItem value="dujiao-next">{{ t('siteConnections.form.protocolDujiaoNext') }}</SelectItem>
+                  <SelectItem value="kfkshop">{{ t('siteConnections.form.protocolKfkshop') }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -606,6 +643,42 @@ onMounted(() => {
                     <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">%</span>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="border-t border-border pt-4">
+            <h3 class="mb-1 text-sm font-medium text-foreground">{{ t('siteConnections.form.redeemSection') }}</h3>
+            <p class="mb-3 text-xs text-muted-foreground">{{ t('siteConnections.form.redeemSectionHint') }}</p>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.redeemMode') }}</label>
+                <Select v-model="form.redeem_mode">
+                  <SelectTrigger class="h-9 w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="card_only">{{ t('siteConnections.form.redeemModeCardOnly') }}</SelectItem>
+                    <SelectItem value="card_with_session">{{ t('siteConnections.form.redeemModeCardWithSession') }}</SelectItem>
+                    <SelectItem value="hosted">{{ t('siteConnections.form.redeemModeHosted') }}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.redeemPlatform') }}</label>
+                <Input v-model="form.redeem_platform" :placeholder="t('siteConnections.form.redeemPlatformPlaceholder')" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.redeemUrl') }}</label>
+                <Input v-model="form.redeem_url" placeholder="https://" />
+              </div>
+              <div v-if="form.redeem_mode !== 'card_only'">
+                <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.redeemFieldLabel') }}</label>
+                <Input v-model="form.redeem_field_label" :placeholder="t('siteConnections.form.redeemFieldLabelPlaceholder')" />
+              </div>
+              <div>
+                <label class="mb-1.5 block text-xs font-medium text-muted-foreground">{{ t('siteConnections.form.redeemNote') }}</label>
+                <Input v-model="form.redeem_note" :placeholder="t('siteConnections.form.redeemNotePlaceholder')" />
               </div>
             </div>
           </div>
