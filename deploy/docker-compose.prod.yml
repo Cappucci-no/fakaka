@@ -1,0 +1,113 @@
+# ============================================================
+# Fakaka 生产部署编排（服务器侧唯一入口）
+#
+# 与仓库根部的 docker-compose.yml（开发全家桶）不同，这份只保留
+# 生产必需的两块：
+#   server —— 商城主站，两个 SPA 已 go:embed 进单二进制
+#   redis  —— 限流 / asynq 队列
+#
+# SQLite 持久化：全部使用 bind mount 落到部署目录的 data/ 下，
+# 备份 = 打包 data/ 目录，恢复 = 解包回来，不依赖 named volume。
+#   data/db       SQLite 数据库文件（fakaka 的核心数据，务必备份）
+#   data/uploads  用户上传文件
+#   data/logs     应用日志
+#
+# 镜像不在服务器上构建：deploy/build.sh 在本地（或 CI）构建后
+# docker save 成 tar 上传，deploy.sh 在服务器 docker load。
+# 因此这里没有 build 段，只有 image 引用。
+#
+# 惯例命令：
+#   docker compose -f docker-compose.prod.yml ps
+#   docker compose -f docker-compose.prod.yml logs -f server
+#   docker compose -f docker-compose.prod.yml restart server
+# ============================================================
+
+name: fakaka
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: fakaka-redis
+    restart: unless-stopped
+    # 限流/队列数据允许丢，不开 RDB/AOF，纯内存最快
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging: *default-logging
+    networks:
+      fakaka:
+        aliases:
+          - fakaka-redis
+
+  server:
+    # 版本由 .env 的 APP_VERSION 决定，deploy.sh 每次发布会同步更新
+    image: fakaka/server:${APP_VERSION:-latest}
+    container_name: fakaka
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      # 配置只读挂载：改完 config.yml 执行 restart 即生效，无需重建镜像
+      - ./config.yml:/app/config.yml:ro
+      # SQLite 持久化挂载（核心）
+      - ./data/db:/app/db
+      - ./data/uploads:/app/uploads
+      - ./data/logs:/app/logs
+    healthcheck:
+      # alpine 自带 busybox wget，不依赖 curl
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+    networks: [fakaka]
+
+  # ------------------------------------------------------------
+  # 可选执行端（fakaka-autopay，浏览器自动化），仅在 cardpool-autopay
+  # 分支代码下可用：docker compose -f docker-compose.prod.yml
+  #   --profile autopay up -d
+  # multi-source 分支部署不需要它，保持默认不激活即可。
+  # ------------------------------------------------------------
+  autopay:
+    profiles: ["autopay"]
+    build:
+      context: ./fakaka-autopay
+      dockerfile: Dockerfile
+    image: fakaka/autopay:${AUTOPAY_VERSION:-latest}
+    container_name: fakaka-autopay
+    restart: unless-stopped
+    ports:
+      - "${AUTOPAY_PORT:-3100}:3000"
+    environment:
+      PORT: "3000"
+      TZ: ${TZ:-Asia/Shanghai}
+      AUTOPAY_DB_PATH: /app/db/fakaka.db
+    volumes:
+      - ./data/db:/app/db
+      - ./data/autopay:/app/data
+    shm_size: "2gb"
+    logging: *default-logging
+    networks: [fakaka]
+
+# 网络固定为 fakaka-net（init-server.sh 负责创建），与 deploy/caddy 前置反代
+# 共享同一网络：Caddy 按容器名 fakaka:8080 反代主站。
+networks:
+  fakaka:
+    name: fakaka-net
+    external: true

@@ -1,0 +1,32 @@
+# ============================================================
+# Fakaka 商城前置 Caddy（HTTPS 自动签发 + 反向代理）
+#
+# 站点块同时写了主域名和泛域名，Caddy 会分别申请两张证书；
+# 泛域名只能走 DNS-01，所以这里必须用 alidns 插件（见同目录 Dockerfile）。
+#
+# 把 example.com 全部替换为实际域名。
+# ============================================================
+
+{
+	# 用于 ACME 账号及证书到期提醒，建议保留
+	email admin@example.com
+}
+
+example.com, *.example.com {
+	tls {
+		dns alidns {
+			access_key_id {env.ALIYUN_ACCESS_KEY_ID}
+			access_key_secret {env.ALIYUN_ACCESS_KEY_SECRET}
+		}
+	}
+
+	# 主站容器（container_name 固定为 fakaka，位于 fakaka-net）。
+	# Caddy 会自动带上 X-Forwarded-For / X-Forwarded-Proto / X-Forwarded-Host，
+	# 并原样透传 Host，主站代码里的 X-Forwarded-Proto 判断正好对上。
+	# read_timeout 放宽是为了后台的流式导出/下载。
+	reverse_proxy fakaka:8080 {
+		transport http {
+			read_timeout 10m
+		}
+	}
+}

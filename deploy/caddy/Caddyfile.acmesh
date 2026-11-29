@@ -1,0 +1,20 @@
+# ============================================================
+# 备选：证书仍由宿主机 acme.sh 管理，Caddy 只负责加载。
+# 用法：
+#   1. 把本文件改名为 Caddyfile（替换默认那份）
+#   2. compose 里删掉 build 段，image 改成 caddy:2-alpine（不需要插件）
+#   3. compose 里去掉两个阿里云变量，增加挂载：
+#        - /etc/nginx/ssl:/etc/caddy/ssl:ro
+#   4. acme.sh 安装证书时把 reload 命令换成：
+#        --reloadcmd "docker exec caddy caddy reload --config /etc/caddy/Caddyfile"
+# ============================================================
+
+example.com, *.example.com {
+	tls /etc/caddy/ssl/example.com.crt /etc/caddy/ssl/example.com.key
+
+	reverse_proxy fakaka:8080 {
+		transport http {
+			read_timeout 10m
+		}
+	}
+}
