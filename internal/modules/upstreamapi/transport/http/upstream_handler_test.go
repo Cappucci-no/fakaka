@@ -121,10 +121,12 @@ func TestHandleCallbackOwnership(t *testing.T) {
 		})
 
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/upstream/callback", bytes.NewReader(body))
+		nonce := protocol.NewNonce()
 		request.Header.Set(protocol.HeaderAPIKey, "key-1")
 		request.Header.Set(protocol.HeaderTimestamp, fmt.Sprintf("%d", timestamp))
+		request.Header.Set(protocol.HeaderNonce, nonce)
 		request.Header.Set(protocol.HeaderSignature,
-			protocol.Sign("secret-1", http.MethodPost, "/api/v1/upstream/callback", timestamp, body))
+			protocol.Sign("secret-1", http.MethodPost, "/api/v1/upstream/callback", timestamp, nonce, body))
 
 		recorder := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(recorder)

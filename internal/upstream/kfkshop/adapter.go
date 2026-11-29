@@ -18,7 +18,8 @@ import (
 	"github.com/Fakaka/internal/upstream/protocol"
 )
 
-// headers 该协议要求的三件套头名（文档明确要求不可与 Fakaka-* 混用）。
+// headers 该协议要求的头名（文档明确要求不可与 Dujiao-Next-* 混用）。
+// 该协议族停留在旧版签名（四行 MD5、无 Nonce），由 Client 的 Legacy 模式表达。
 var headers = protocol.HeaderSet{
 	APIKey:    "kfkshop-Api-Key",
 	Timestamp: "kfkshop-Timestamp",
@@ -36,7 +37,13 @@ var _ upstream.Adapter = (*Adapter)(nil)
 // New 创建 kfkShop 协议适配器
 func New(conn *siteconnectiondomain.Connection, uploadsDir string) upstream.Adapter {
 	return &Adapter{
-		Adapter: dujiaonext.NewWithHeaders(conn, uploadsDir, headers),
+		Adapter: dujiaonext.NewWithClient(protocol.NewClient(protocol.Config{
+			BaseURL:   conn.BaseURL,
+			APIKey:    conn.ApiKey,
+			APISecret: conn.ApiSecret,
+			Headers:   headers,
+			Legacy:    true,
+		}), uploadsDir),
 		baseURL: conn.BaseURL,
 	}
 }

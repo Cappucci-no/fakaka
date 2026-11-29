@@ -113,6 +113,22 @@ type UpstreamSKU struct {
 	IsActive      bool         `json:"is_active"`
 }
 
+// UpstreamQuoteReq 报价请求：不扣余额、不预占库存的精确整单报价。
+type UpstreamQuoteReq struct {
+	SKUID    uint `json:"sku_id"`
+	Quantity int  `json:"quantity"`
+}
+
+// UpstreamQuote 报价结果。amount 是整单总价，不是单价。
+type UpstreamQuote struct {
+	Amount        string `json:"amount"`
+	Currency      string `json:"currency"`
+	Quantity      int    `json:"quantity"`
+	SKUID         uint   `json:"sku_id"`
+	PricingPolicy string `json:"pricing_policy,omitempty"`
+	ReservesStock bool   `json:"reserves_stock,omitempty"`
+}
+
 // CreateUpstreamOrderReq 创建上游采购单请求
 type CreateUpstreamOrderReq struct {
 	SKUID             uint         `json:"sku_id"`
@@ -121,6 +137,10 @@ type CreateUpstreamOrderReq struct {
 	DownstreamOrderNo string       `json:"downstream_order_no"`
 	TraceID           string       `json:"trace_id"`
 	CallbackURL       string       `json:"callback_url"`
+	// ExpectedAmount quote 返回的整单精确金额（十进制字符串，强烈建议携带）。
+	// 与上游当前金额不一致时返回 price_changed 不扣款，防止报价后价格变动造成错扣。
+	// 旧协议无此字段，留空则跳过该校验。
+	ExpectedAmount string `json:"expected_amount,omitempty"`
 }
 
 // CreateUpstreamOrderResp 创建上游采购单响应
@@ -170,6 +190,9 @@ type Adapter interface {
 
 	// GetProduct 获取单个商品详情
 	GetProduct(ctx context.Context, productID uint) (*UpstreamProduct, error)
+
+	// Quote 精确报价（v1.1 协议新增；旧协议上游返回 404，调用方应降级处理）
+	Quote(ctx context.Context, req UpstreamQuoteReq) (*UpstreamQuote, error)
 
 	// CreateOrder 发起采购单
 	CreateOrder(ctx context.Context, req CreateUpstreamOrderReq) (*CreateUpstreamOrderResp, error)

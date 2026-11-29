@@ -30,7 +30,13 @@ func TestClientSendsSignedCallback(t *testing.T) {
 			t.Errorf("parse timestamp: %v", err)
 			return
 		}
-		wantSignature := protocol.Sign(secret, http.MethodPost, signaturePath, timestamp, body)
+		nonce := request.Header.Get(protocol.HeaderNonce)
+		if nonce == "" {
+			t.Errorf("nonce header missing")
+			return
+		}
+		// 回调 URL 为服务器根路径，签名 target 回退到固定回调路径
+		wantSignature := protocol.Sign(secret, http.MethodPost, "/api/v1/upstream/callback", timestamp, nonce, body)
 		if request.Header.Get(protocol.HeaderSignature) != wantSignature {
 			t.Errorf("signature mismatch: got=%q want=%q", request.Header.Get(protocol.HeaderSignature), wantSignature)
 		}

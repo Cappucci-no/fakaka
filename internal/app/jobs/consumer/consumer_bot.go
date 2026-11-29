@@ -85,7 +85,9 @@ func (c *Consumer) handleBotNotify(_ context.Context, task *asynq.Task) error {
 		return nil
 	}
 	body, _ := json.Marshal(requestBody)
-	signature := protocol.Sign(channelEndpoint.ChannelSecret, "POST", path, timestamp, body)
+	// v1.1 签名：六行原文 + Nonce 防重放；接收端（channel_auth）按同一规则校验
+	nonce := protocol.NewNonce()
+	signature := protocol.Sign(channelEndpoint.ChannelSecret, "POST", path, timestamp, nonce, body)
 
 	requestURL, err := buildBotNotifyRequestURL(channelEndpoint.CallbackURL, path)
 	if err != nil {
@@ -99,6 +101,7 @@ func (c *Consumer) handleBotNotify(_ context.Context, task *asynq.Task) error {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Fakaka-Channel-Key", channelEndpoint.ChannelKey)
 	req.Header.Set("Fakaka-Channel-Timestamp", strconv.FormatInt(timestamp, 10))
+	req.Header.Set("Fakaka-Channel-Nonce", nonce)
 	req.Header.Set("Fakaka-Channel-Signature", signature)
 
 	httpClient := &http.Client{Timeout: 10 * time.Second}

@@ -1,6 +1,7 @@
-// Package dujiaonext 实现本站（Fakaka / Dujiao-Next 兼容）上游协议。
+// Package dujiaonext 实现本站（Dujiao-Next v1.1）上游协议。
 //
-// 签名：HMAC-SHA256(Method\nCleanPath\nTimestamp\nBodyMD5)，头名 Fakaka-*。
+// 签名：六行原文 HMAC-SHA256（v1.1\nMethod\ntarget含query\nTimestamp\nNonce\nBodySHA256），
+// 头名 Dujiao-Next-* 四件套，详见 protocol 包说明。
 package dujiaonext
 
 import (
@@ -14,7 +15,7 @@ import (
 	"github.com/Fakaka/internal/upstream/protocol"
 )
 
-// Adapter Fakaka 协议适配器
+// Adapter Dujiao-Next 协议适配器
 type Adapter struct {
 	client     *protocol.Client
 	uploadsDir string
@@ -22,22 +23,21 @@ type Adapter struct {
 
 var _ upstream.Adapter = (*Adapter)(nil)
 
-// New 创建 Fakaka 协议适配器
+// New 创建 Dujiao-Next v1.1 协议适配器
 func New(conn *siteconnectiondomain.Connection, uploadsDir string) upstream.Adapter {
-	return NewWithHeaders(conn, uploadsDir, protocol.FakakaHeaders)
+	return NewWithClient(protocol.NewClient(protocol.Config{
+		BaseURL:   conn.BaseURL,
+		APIKey:    conn.ApiKey,
+		APISecret: conn.ApiSecret,
+	}), uploadsDir)
 }
 
-// NewWithHeaders 用指定鉴权头创建适配器。
-// 同源实现（如 kfkShop）路由、信封、错误码都一致，只是头前缀与个别路由不同，
-// 复用同一套实现，避免两家各写一份。
-func NewWithHeaders(conn *siteconnectiondomain.Connection, uploadsDir string, headers protocol.HeaderSet) *Adapter {
+// NewWithClient 用指定客户端创建适配器。
+// 同源旧实现（如 kfkShop）路由、信封、错误码都一致，只是头名与签名算法不同，
+// 复用同一套实现（legacy Client），避免两家各写一份。
+func NewWithClient(client *protocol.Client, uploadsDir string) *Adapter {
 	return &Adapter{
-		client: protocol.NewClient(protocol.Config{
-			BaseURL:   conn.BaseURL,
-			APIKey:    conn.ApiKey,
-			APISecret: conn.ApiSecret,
-			Headers:   headers,
-		}),
+		client:     client,
 		uploadsDir: uploadsDir,
 	}
 }
@@ -110,6 +110,22 @@ func (a *Adapter) GetProduct(ctx context.Context, productID uint) (*upstream.Ups
 		return nil, err
 	}
 	return &result.Product, nil
+}
+
+// Quote 精确报价（v1.1 新增路由）。不扣余额、不预占库存。
+// 旧版上游没有该路由，返回 404，由调用方降级处理。
+func (a *Adapter) Quote(ctx context.Context, req upstream.UpstreamQuoteReq) (*upstream.UpstreamQuote, error) {
+	var result struct {
+		OK bool `json:"ok"`
+		upstream.UpstreamQuote
+	}
+	if err := a.client.Do(ctx, http.MethodPost, "/api/v1/upstream/quote", req, &result); err != nil {
+		return nil, err
+	}
+	if !result.OK {
+		return nil, fmt.Errorf("quote failed")
+	}
+	return &result.UpstreamQuote, nil
 }
 
 // CreateOrder 发起采购单

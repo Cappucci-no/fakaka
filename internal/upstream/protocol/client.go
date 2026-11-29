@@ -23,12 +23,16 @@ const (
 	defaultTimeout = 30 * time.Second
 )
 
-// Config 客户端配置。Headers 留空时使用 FakakaHeaders。
+// Config 客户端配置。Headers 留空时使用 DujiaoNextHeaders。
 type Config struct {
 	BaseURL   string
 	APIKey    string
 	APISecret string
-	Headers   HeaderSet
+	// Headers 鉴权头名集；留空时使用 Dujiao-Next 标准四头。
+	Headers HeaderSet
+	// Legacy 为 true 时使用旧版四行 MD5 签名（无 Nonce 头），
+	// 仅供 kfkShop（快发卡）等同源旧实现；本站协议一律 v1.1。
+	Legacy bool
 }
 
 // Client 已签名的上游 HTTP 客户端：统一处理节流、重试、签名与错误归一化。
@@ -38,6 +42,7 @@ type Client struct {
 	apiKey    string
 	apiSecret string
 	headers   HeaderSet
+	legacy    bool
 	http      *http.Client
 }
 
@@ -45,13 +50,14 @@ type Client struct {
 func NewClient(cfg Config) *Client {
 	headers := cfg.Headers
 	if headers.APIKey == "" {
-		headers = FakakaHeaders
+		headers = DujiaoNextHeaders
 	}
 	return &Client{
 		baseURL:   strings.TrimRight(cfg.BaseURL, "/"),
 		apiKey:    cfg.APIKey,
 		apiSecret: cfg.APISecret,
 		headers:   headers,
+		legacy:    cfg.Legacy,
 		http:      &http.Client{Timeout: defaultTimeout},
 	}
 }
@@ -82,10 +88,12 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body interface{
 		}
 	}
 
-	// 签名用的 path 不含 query string
-	signPath := path
-	if idx := strings.Index(path, "?"); idx > 0 {
-		signPath = path[:idx]
+	// v1.1 签名原文包含原始查询串；legacy（kfkShop）只用 clean path。
+	signTarget := path
+	if c.legacy {
+		if idx := strings.Index(path, "?"); idx > 0 {
+			signTarget = path[:idx]
+		}
 	}
 
 	p := pacerFor(c.baseURL + "|" + c.apiKey)
@@ -95,8 +103,16 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body interface{
 			return nil, err
 		}
 
+		// 时间戳与 Nonce 每次尝试重新生成（含重试）：Nonce 是防重放标识，
+		// 同一 Nonce 重放会被上游 409 拒绝；业务幂等由 downstream_order_no 保证。
 		timestamp := time.Now().Unix()
-		signature := Sign(c.apiSecret, method, signPath, timestamp, bodyBytes)
+		nonce := NewNonce()
+		var signature string
+		if c.legacy {
+			signature = SignLegacy(c.apiSecret, method, signTarget, timestamp, bodyBytes)
+		} else {
+			signature = Sign(c.apiSecret, method, signTarget, timestamp, nonce, bodyBytes)
+		}
 
 		var bodyReader io.Reader
 		if bodyBytes != nil {
@@ -110,6 +126,9 @@ func (c *Client) DoRaw(ctx context.Context, method, path string, body interface{
 
 		req.Header.Set(c.headers.APIKey, c.apiKey)
 		req.Header.Set(c.headers.Timestamp, strconv.FormatInt(timestamp, 10))
+		if !c.legacy {
+			req.Header.Set(c.headers.Nonce, nonce)
+		}
 		req.Header.Set(c.headers.Signature, signature)
 		if bodyBytes != nil {
 			req.Header.Set("Content-Type", "application/json")

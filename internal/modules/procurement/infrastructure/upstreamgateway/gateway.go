@@ -52,10 +52,20 @@ func (s *session) RetryMax() int          { return s.connection.RetryMax }
 func (s *session) RetryIntervals() string { return s.connection.RetryIntervals }
 
 func (s *session) CreateOrder(ctx context.Context, request procurementcontract.CreateOrderRequest) (*procurementcontract.CreateOrderResult, error) {
-	result, err := s.adapter.CreateOrder(ctx, upstream.CreateUpstreamOrderReq{
+	req := upstream.CreateUpstreamOrderReq{
 		SKUID: request.SKUID, Quantity: request.Quantity, ManualFormData: request.ManualFormData,
 		DownstreamOrderNo: request.DownstreamOrderNo, TraceID: request.TraceID, CallbackURL: request.CallbackURL,
-	})
+	}
+
+	// v1.1 协议先精确报价锁定整单金额：报价不扣款，下单携带 expected_amount，
+	// 上游金额不符时拒绝扣款（price_changed），防止报价与下单之间价格变动造成错扣。
+	// quote 是尽力而为的增强：失败时（旧协议无 /quote 路由、上游暂时不可用等）
+	// 直接不带金额下单，上游仍会以当前价格做权威校验，行为与旧协议一致。
+	if quote, err := s.adapter.Quote(ctx, upstream.UpstreamQuoteReq{SKUID: request.SKUID, Quantity: request.Quantity}); err == nil && quote.Amount != "" {
+		req.ExpectedAmount = quote.Amount
+	}
+
+	result, err := s.adapter.CreateOrder(ctx, req)
 	if err != nil {
 		return nil, err
 	}

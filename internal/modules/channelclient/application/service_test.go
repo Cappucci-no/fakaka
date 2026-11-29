@@ -127,11 +127,13 @@ func TestServiceVerifiesSignatureAndMarksUsageThroughStore(t *testing.T) {
 
 	timestamp := time.Now().Unix()
 	body := []byte(`{"order_id":1}`)
-	signature := protocol.Sign(detail.ChannelSecret, "POST", "/api/v1/channel/orders", timestamp, body)
+	nonce := protocol.NewNonce()
+	signature := protocol.Sign(detail.ChannelSecret, "POST", "/api/v1/channel/orders", timestamp, nonce, body)
 	client, err := service.VerifyChannelSignature(
 		detail.ChannelKey,
 		signature,
 		timestamp,
+		nonce,
 		"POST",
 		"/api/v1/channel/orders",
 		body,

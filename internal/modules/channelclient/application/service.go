@@ -331,9 +331,8 @@ func (s *Service) DecryptChannelSecret(client *channelclientdomain.Client) (stri
 	return crypto.Decrypt(s.encKey, client.ChannelSecret)
 }
 
-// VerifyChannelSignature 验证渠道签名
-// 复用 upstream/signer.go 的 HMAC-SHA256 签名算法
-func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64, method, path string, body []byte) (*channelclientdomain.Client, error) {
+// VerifyChannelSignature 验证渠道签名（v1.1：六行原文 HMAC-SHA256 + Nonce）
+func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64, nonce, method, path string, body []byte) (*channelclientdomain.Client, error) {
 	// 验证时间戳
 	if !protocol.IsTimestampValid(timestamp) {
 		return nil, ErrTimestampExpired
@@ -358,7 +357,7 @@ func (s *Service) VerifyChannelSignature(key, signature string, timestamp int64,
 	}
 
 	// 验证签名（复用 protocol.Verify）
-	if !protocol.Verify(plainSecret, method, path, signature, timestamp, body) {
+	if !protocol.Verify(plainSecret, method, path, signature, timestamp, nonce, body) {
 		return nil, ErrSignatureInvalid
 	}
 

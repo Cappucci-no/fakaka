@@ -21,9 +21,9 @@ func newTestAdapter(t *testing.T, handler http.HandlerFunc) upstream.Adapter {
 	return New(&siteconnectiondomain.Connection{BaseURL: server.URL, ApiKey: "kfkey", ApiSecret: "kfsecret"}, t.TempDir())
 }
 
-// 该协议没有 /ping：探活回落到商品列表，且请求必须带 kfkshop-* 头（不能混用 Fakaka-*）。
+// 该协议没有 /ping：探活回落到商品列表，且请求必须带 kfkshop-* 头（不能混用 Dujiao-Next-*）。
 func TestPingFallsBackToProductsWithOwnHeaders(t *testing.T) {
-	var gotKey, gotTimestamp, gotSignature, gotFakaka string
+	var gotKey, gotTimestamp, gotSignature, gotDujiao, gotNonce string
 	adapter := newTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/upstream/products" {
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -31,7 +31,8 @@ func TestPingFallsBackToProductsWithOwnHeaders(t *testing.T) {
 		gotKey = r.Header.Get(headers.APIKey)
 		gotTimestamp = r.Header.Get(headers.Timestamp)
 		gotSignature = r.Header.Get(headers.Signature)
-		gotFakaka = r.Header.Get(protocol.HeaderAPIKey)
+		gotDujiao = r.Header.Get(protocol.HeaderAPIKey)
+		gotNonce = r.Header.Get(protocol.HeaderNonce)
 		_, _ = w.Write([]byte(`{"ok":true,"total":0,"items":[],"page":1,"page_size":1}`))
 	})
 
@@ -45,14 +46,17 @@ func TestPingFallsBackToProductsWithOwnHeaders(t *testing.T) {
 	if gotKey != "kfkey" {
 		t.Fatalf("kfkshop-Api-Key missing: %q", gotKey)
 	}
-	if gotFakaka != "" {
-		t.Fatalf("Fakaka-* header must not be mixed in, got %q", gotFakaka)
+	if gotDujiao != "" {
+		t.Fatalf("Dujiao-Next-* header must not be mixed in, got %q", gotDujiao)
+	}
+	if gotNonce != "" {
+		t.Fatalf("legacy protocol must not send nonce header, got %q", gotNonce)
 	}
 	ts, err := strconv.ParseInt(gotTimestamp, 10, 64)
 	if err != nil {
 		t.Fatalf("invalid timestamp header %q", gotTimestamp)
 	}
-	if want := protocol.Sign("kfsecret", http.MethodGet, "/api/v1/upstream/products", ts, nil); gotSignature != want {
+	if want := protocol.SignLegacy("kfsecret", http.MethodGet, "/api/v1/upstream/products", ts, nil); gotSignature != want {
 		t.Fatalf("signature mismatch: got %q want %q", gotSignature, want)
 	}
 }

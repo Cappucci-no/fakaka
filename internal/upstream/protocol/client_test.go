@@ -189,16 +189,18 @@ func TestDownloadImageRestrictsHostAndSize(t *testing.T) {
 	}
 }
 
-// 签名必须能被上游按文档公式独立算出来：头名、Method 大写、CleanPath 去掉 query、
-// 空 body 用标准 MD5 常量。
-func TestClientSignsWithCleanPathAndHeaderSet(t *testing.T) {
-	var seenKey, seenTS, seenSig, seenPath string
+// 签名必须能被上游按 v1.1 文档公式独立算出来：四个鉴权头、签名原文覆盖
+// 完整 target（路径+原始查询串）、Nonce 合法、body 用标准 SHA-256 摘要。
+func TestClientSignsV11WithTargetAndNonce(t *testing.T) {
+	var seenKey, seenTS, seenNonce, seenSig, seenPath, seenQuery string
 	var body []byte
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seenKey = r.Header.Get(FakakaHeaders.APIKey)
-		seenTS = r.Header.Get(FakakaHeaders.Timestamp)
-		seenSig = r.Header.Get(FakakaHeaders.Signature)
+		seenKey = r.Header.Get(DujiaoNextHeaders.APIKey)
+		seenTS = r.Header.Get(DujiaoNextHeaders.Timestamp)
+		seenNonce = r.Header.Get(DujiaoNextHeaders.Nonce)
+		seenSig = r.Header.Get(DujiaoNextHeaders.Signature)
 		seenPath = r.URL.Path
+		seenQuery = r.URL.RawQuery
 		body, _ = io.ReadAll(r.Body)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -211,25 +213,58 @@ func TestClientSignsWithCleanPathAndHeaderSet(t *testing.T) {
 	if seenKey != "key" {
 		t.Fatalf("api key header mismatch: %q", seenKey)
 	}
-	if seenPath != "/api/v1/upstream/products" {
-		t.Fatalf("query string must not be sent to upstream path assertion: %q", seenPath)
+	if seenPath != "/api/v1/upstream/products" || seenQuery != "page=1&page_size=10" {
+		t.Fatalf("unexpected request target: %q?%q", seenPath, seenQuery)
+	}
+	if !IsNonceValid(seenNonce) {
+		t.Fatalf("nonce header invalid: %q", seenNonce)
 	}
 	ts, err := strconv.ParseInt(seenTS, 10, 64)
 	if err != nil {
 		t.Fatalf("timestamp header invalid: %q", seenTS)
 	}
-	want := Sign("secret", http.MethodGet, "/api/v1/upstream/products", ts, body)
+	target := seenPath + "?" + seenQuery
+	want := Sign("secret", http.MethodGet, target, ts, seenNonce, body)
 	if seenSig != want {
-		t.Fatalf("signature must cover clean path: got %q want %q", seenSig, want)
+		t.Fatalf("signature must cover full target: got %q want %q", seenSig, want)
 	}
 }
 
-// 自定义头名（如 kfkshop-*）必须整体替换，不能混用两组头。
+// 请求被限流重试时，Nonce 必须每次重新生成，否则第二次会被上游判为重放（409）。
+func TestClientRegeneratesNonceOnRetry(t *testing.T) {
+	nonces := make(map[string]bool, 2)
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		nonces[r.Header.Get(DujiaoNextHeaders.Nonce)] = true
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error_code":"rate_limited"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	client := testClient(t, server.URL)
+	if _, err := client.DoRaw(context.Background(), http.MethodGet, "/api/v1/upstream/categories", nil); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if calls != 2 || len(nonces) != 2 {
+		t.Fatalf("expected 2 attempts with 2 distinct nonces, got calls=%d nonces=%d", calls, len(nonces))
+	}
+}
+
+// 自定义头名（如 kfkshop-*）+ Legacy 模式必须整体替换，且不带 Nonce 头。
 func TestClientUsesConfiguredHeaderSet(t *testing.T) {
-	var gotKey, gotFakaka string
+	var gotKey, gotDujiao, gotNonce, gotSig, gotTS string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotKey = r.Header.Get("kfkshop-Api-Key")
-		gotFakaka = r.Header.Get(FakakaHeaders.APIKey)
+		gotDujiao = r.Header.Get(DujiaoNextHeaders.APIKey)
+		gotNonce = r.Header.Get(DujiaoNextHeaders.Nonce)
+		gotSig = r.Header.Get("kfkshop-Signature")
+		gotTS = r.Header.Get("kfkshop-Timestamp")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer server.Close()
@@ -240,15 +275,27 @@ func TestClientUsesConfiguredHeaderSet(t *testing.T) {
 		APIKey:    "kfkey",
 		APISecret: "secret",
 		Headers:   HeaderSet{APIKey: "kfkshop-Api-Key", Timestamp: "kfkshop-Timestamp", Signature: "kfkshop-Signature"},
+		Legacy:    true,
 	})
-	if _, err := client.DoRaw(context.Background(), http.MethodGet, "/api/v1/upstream/categories", nil); err != nil {
+	if _, err := client.DoRaw(context.Background(), http.MethodGet, "/api/v1/upstream/categories?page=1", nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if gotKey != "kfkey" {
 		t.Fatalf("kfkshop-Api-Key header missing, got %q", gotKey)
 	}
-	if gotFakaka != "" {
-		t.Fatalf("Fakaka-* header must not be mixed in, got %q", gotFakaka)
+	if gotDujiao != "" {
+		t.Fatalf("Dujiao-Next-* header must not be mixed in, got %q", gotDujiao)
+	}
+	if gotNonce != "" {
+		t.Fatalf("legacy mode must not send nonce header, got %q", gotNonce)
+	}
+	ts, err := strconv.ParseInt(gotTS, 10, 64)
+	if err != nil {
+		t.Fatalf("timestamp header invalid: %q", gotTS)
+	}
+	// legacy 签名只用 clean path，不含 query
+	if want := SignLegacy("secret", http.MethodGet, "/api/v1/upstream/categories", ts, nil); gotSig != want {
+		t.Fatalf("legacy signature must cover clean path: got %q want %q", gotSig, want)
 	}
 }
 
