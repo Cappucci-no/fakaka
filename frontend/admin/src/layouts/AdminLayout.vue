@@ -47,6 +47,8 @@ import {
   BadgeDollarSign,
   Bell,
   ImageIcon,
+  Database,
+  Network,
 } from 'lucide-vue-next'
 import { Menu } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -186,6 +188,37 @@ const navGroups = computed<NavGroup[]>(() => {
           to: '/order-refunds',
           icon: ReceiptText,
           permission: 'GET:/admin/order-refunds',
+        },
+      ],
+    },
+    {
+      id: 'cardPool',
+      label: t('admin.navGroups.cardPoolManagement'),
+      icon: Database,
+      items: [
+        {
+          label: t('admin.navItems.paymentCards'),
+          to: '/payment-cards',
+          icon: CreditCard,
+          permission: 'GET:/admin/payment-cards',
+        },
+        {
+          label: t('admin.navItems.chargeCodes'),
+          to: '/charge-codes',
+          icon: Ticket,
+          permission: 'GET:/admin/charge-codes',
+        },
+        {
+          label: t('admin.navItems.egressProxies'),
+          to: '/egress-proxies',
+          icon: Network,
+          permission: 'GET:/admin/egress-proxies',
+        },
+        {
+          label: t('admin.navItems.paymentCardAudit'),
+          to: '/payment-cards/audit',
+          icon: ScrollText,
+          permission: 'GET:/admin/payment-cards/events',
         },
       ],
     },

@@ -232,7 +232,11 @@ func shouldAutoFulfill(order *orderdomain.Order) bool {
 		return false
 	}
 	for _, item := range order.Items {
-		if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeAuto {
+		switch strings.TrimSpace(item.FulfillmentType) {
+		case constants.FulfillmentTypeAuto, constants.FulfillmentTypeChargeCode:
+			// charge_code 由卡池发一次性兑换码，和 auto 一样是支付成功后自动交付，
+			// 不能落到人工队列里。
+		default:
 			return false
 		}
 	}

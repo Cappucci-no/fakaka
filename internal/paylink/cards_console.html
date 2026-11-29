@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paylink · 卡库管理</title>
+<style>
+  :root { --line:#e2e5ea; --ink:#1b2230; --muted:#6b7684; --bg:#f5f6f8; --accent:#2f6df6; --danger:#d64545; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:14px; padding:0 20px; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; font-weight:600; padding:14px 0; white-space:nowrap; }
+  nav.menu { display:flex; gap:2px; flex:1; }
+  nav.menu a { display:block; padding:14px 14px 12px; color:var(--muted); text-decoration:none; border-bottom:2px solid transparent; white-space:nowrap; }
+  nav.menu a:hover { color:var(--ink); }
+  nav.menu a.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  .tag { font-size:12px; color:var(--muted); white-space:nowrap; }
+  main { padding:16px 20px 40px; }
+  section[hidden] { display:none; }
+  .card-box { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card-box h2 { font-size:14px; margin:0 0 12px; font-weight:600; }
+  .grid-2 { display:grid; grid-template-columns:380px 1fr; gap:16px; align-items:start; }
+  @media (max-width:1000px) { .grid-2 { grid-template-columns:1fr; } }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:7px 9px; font:inherit; color:inherit; background:#fff; border:1px solid var(--line); border-radius:6px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid #cfdcff; border-color:var(--accent); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .row-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  button { font:inherit; padding:7px 12px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button:hover { border-color:#c3cad6; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.primary:hover { background:#2559d4; }
+  button.link { border:none; background:none; color:var(--accent); padding:2px 4px; }
+  button[disabled] { opacity:.5; cursor:not-allowed; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:500; white-space:nowrap; }
+  tbody tr:hover { background:#fafbfd; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .pill { display:inline-block; padding:1px 7px; border-radius:999px; font-size:12px; background:#eef1f6; color:#41506b; }
+  .pill.ok { background:#e5f6ec; color:#1e7a45; }
+  .pill.warn { background:#fff3d9; color:#8a6100; }
+  .pill.bad { background:#fdeaea; color:#a52d2d; }
+  .muted { color:var(--muted); font-size:12px; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .toolbar input { width:220px; }
+  .toolbar .spacer { flex:1; }
+  dialog { border:none; border-radius:12px; padding:20px; width:min(520px,92vw); box-shadow:0 18px 50px rgba(20,30,50,.22); }
+  dialog::backdrop { background:rgba(18,24,36,.42); }
+  dialog h3 { margin:0 0 14px; font-size:15px; }
+  .kv { display:grid; grid-template-columns:96px 1fr; gap:6px 10px; font-size:13px; }
+  .kv dt { color:var(--muted); }
+  .kv dd { margin:0; }
+  .secret { font-size:15px; letter-spacing:.5px; }
+  .notice { font-size:12px; color:#8a6100; background:#fff8e6; border:1px solid #f2e2b8; border-radius:6px; padding:8px 10px; margin-top:12px; }
+  .footer-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
+  #toast { position:fixed; right:20px; bottom:20px; padding:10px 14px; border-radius:8px; background:#1b2230; color:#fff; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:60vw; }
+  #toast.show { opacity:.95; }
+  #toast.err { background:#a12626; }
+</style>
+</head>
+<body>
+<header>
+  <h1>paylink · 卡库管理</h1>
+  <nav class="menu">
+    <a href="#/cards" data-view="cards">卡库</a>
+    <a href="#/new" data-view="new">新增卡片</a>
+    <a href="#/events" data-view="events">审计流水</a>
+  </nav>
+  <span class="tag" id="summary">-</span>
+  <input id="token" type="password" placeholder="访问令牌" style="width:190px">
+  <button class="primary" id="save-token">保存令牌</button>
+  <button id="refresh">刷新</button>
+</header>
+
+<main>
+  <section id="view-cards">
+    <div class="card-box">
+      <div class="toolbar">
+        <strong style="font-size:14px">卡库</strong>
+        <input id="q" placeholder="搜索 BIN / 后四位 / 持卡人 / 备注">
+        <select id="status-filter" style="width:160px">
+          <option value="">全部状态</option>
+          <option value="active">active 可用</option>
+          <option value="paused">paused 停用</option>
+          <option value="dead">dead 废卡</option>
+        </select>
+        <div class="spacer"></div>
+        <button class="primary" id="goto-create">新增卡片</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>卡片</th><th>有效期</th><th>持卡人</th><th>账单</th><th>状态</th><th>3DS</th><th>使用</th><th>最近结果</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows"><tr><td colspan="9" class="muted">尚未加载</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="view-new" hidden>
+    <div class="grid-2">
+      <div class="card-box">
+        <h2 id="form-title">新增卡片</h2>
+        <label>备注名</label>
+        <input id="f-label" placeholder="SupayCard 主卡">
+        <label>卡号</label>
+        <input id="f-number" class="mono" inputmode="numeric" placeholder="16 位卡号，空格自动忽略" autocomplete="off">
+        <div class="row-3">
+          <div><label>有效期 MM/YY</label><input id="f-expiry" class="mono" placeholder="12/28"></div>
+          <div><label>CVV</label><input id="f-cvc" class="mono" type="password" placeholder="3 位" autocomplete="off"></div>
+          <div><label>持卡人</label><input id="f-holder" placeholder="JOHN DOE"></div>
+        </div>
+        <div class="row-3">
+          <div><label>国家</label><input id="f-country" class="mono" placeholder="US"></div>
+          <div><label>州</label><input id="f-state" placeholder="Oregon"></div>
+          <div><label>邮编</label><input id="f-postal" class="mono" placeholder="97201"></div>
+        </div>
+        <div class="row">
+          <div><label>城市</label><input id="f-city" placeholder="Portland"></div>
+          <div><label>地址行 1</label><input id="f-line1" placeholder="任意"></div>
+        </div>
+        <div class="row">
+          <div><label>状态</label>
+            <select id="f-status"><option value="active">active 可用</option><option value="paused">paused 停用</option><option value="dead">dead 废卡</option></select>
+          </div>
+          <div><label>3DS</label>
+            <select id="f-3ds"><option value="unknown">unknown 未测</option><option value="none">none 无 3DS</option><option value="required">required 会验证</option></select>
+          </div>
+        </div>
+        <label>备注</label>
+        <input id="f-notes" placeholder="SupayCard 开卡 8U，免 KYC">
+        <div class="footer-actions">
+          <button id="reset-form">清空</button>
+          <button class="primary" id="save-card">写入卡库</button>
+        </div>
+        <div class="notice">卡号与 CVV 以 AES-256-GCM 密文落盘，列表只展示 BIN 与后四位；读取明文会记一条审计事件。</div>
+      </div>
+      <div class="card-box">
+        <h2>填写提示</h2>
+        <dl class="kv">
+          <dt>卡号</dt><dd>16 位；会做 Luhn 校验，抄错一位直接拒收。</dd>
+          <dt>有效期</dt><dd>卡面 MM/YY，过期卡不允许入库。</dd>
+          <dt>CVV</dt><dd>正面 3 位；American Express 是 4 位。</dd>
+          <dt>持卡人</dt><dd>卡面英文名，直付时填进 billing_details.name。</dd>
+          <dt>账单地址</dt><dd>直付时按卡上登记的地址提交，US / Oregon / 97201 只是示例。</dd>
+          <dt>3DS</dt><dd>测过 ChatGPT 结账后再回来改成 none / required，方便下次挑卡。</dd>
+        </dl>
+        <div class="notice">编辑已有卡片时卡号与 CVV 留空即表示不修改；其它字段留空也保持原值。</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-events" hidden>
+    <div class="card-box">
+      <div class="toolbar">
+        <strong style="font-size:14px">审计流水</strong>
+        <input id="event-filter" placeholder="按卡片 ID / 后四位 / 动作过滤">
+        <select id="event-limit" style="width:140px">
+          <option value="100">最近 100 条</option>
+          <option value="300" selected>最近 300 条</option>
+          <option value="1000">最近 1000 条</option>
+        </select>
+        <div class="spacer"></div>
+        <button id="reload-events">刷新</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>时间</th><th>卡片</th><th>动作</th><th>说明</th></tr>
+        </thead>
+        <tbody id="event-rows"><tr><td colspan="4" class="muted">尚未加载</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<dialog id="reveal-dialog">
+  <h3>卡片明文</h3>
+  <dl class="kv">
+    <dt>卡号</dt><dd class="mono secret" id="r-number">-</dd>
+    <dt>有效期</dt><dd class="mono" id="r-expiry">-</dd>
+    <dt>CVV</dt><dd class="mono secret" id="r-cvc">-</dd>
+    <dt>持卡人</dt><dd id="r-holder">-</dd>
+    <dt>账单地址</dt><dd id="r-billing">-</dd>
+  </dl>
+  <div class="notice" id="r-notice">明文仅在本次弹窗显示，10 秒后自动清空。</div>
+  <div class="footer-actions">
+    <button id="r-copy">复制卡号</button>
+    <button id="r-copy-cvv">复制 CVV</button>
+    <button class="primary" id="r-close">关闭</button>
+  </div>
+</dialog>
+
+<dialog id="result-dialog">
+  <h3>记录直付结果</h3>
+  <label>结果</label>
+  <select id="res-result">
+    <option value="succeeded">succeeded 成功</option>
+    <option value="authentication_required">authentication_required 需 3DS</option>
+    <option value="card_declined">card_declined 被拒</option>
+    <option value="incorrect_cvc">incorrect_cvc CVV 错</option>
+    <option value="expired_card">expired_card 过期</option>
+  </select>
+  <label>3DS 观察</label>
+  <select id="res-3ds">
+    <option value="">保持不变</option>
+    <option value="none">none 无 3DS</option>
+    <option value="required">required 有 3DS</option>
+    <option value="unknown">unknown 未测</option>
+  </select>
+  <label>备注</label>
+  <input id="res-note" placeholder="ChatGPT Plus 结账页">
+  <div class="footer-actions">
+    <button id="res-cancel">取消</button>
+    <button class="primary" id="res-save">保存</button>
+  </div>
+</dialog>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+  const VIEWS = ['cards', 'new', 'events'];
+  const tokenInput = document.getElementById('token');
+  const rows = document.getElementById('rows');
+  const eventRows = document.getElementById('event-rows');
+  const summary = document.getElementById('summary');
+  let revealTimer = null;
+  let resultTarget = null;
+  let editingId = null;
+
+  tokenInput.value = sessionStorage.getItem('paylink-admin-token') || '';
+
+  function toast(message, isError) {
+    const el = document.getElementById('toast');
+    el.textContent = message;
+    el.className = 'show' + (isError ? ' err' : '');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.className = ''; }, 2600);
+  }
+
+  async function api(path, options) {
+    const token = tokenInput.value.trim();
+    if (!token) { toast('先填访问令牌', true); throw new Error('missing token'); }
+    const init = Object.assign({ headers: {} }, options || {});
+    init.headers = Object.assign({ 'X-Paylink-Token': token }, init.headers || {});
+    if (init.body) init.headers['Content-Type'] = 'application/json';
+    const response = await fetch(path, init);
+    if (response.status === 204) return null;
+    const data = await response.json().catch(function () { return {}; });
+    if (!response.ok) {
+      const message = data.error || ('HTTP ' + response.status);
+      toast(message, true);
+      throw new Error(message);
+    }
+    return data;
+  }
+
+  function esc(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function statusPill(status) {
+    const map = { active: ['ok', 'active'], paused: ['warn', 'paused'], dead: ['bad', 'dead'] };
+    const item = map[status] || ['', status];
+    return '<span class="pill ' + item[0] + '">' + esc(item[1]) + '</span>';
+  }
+
+  function threeDSPill(value) {
+    if (value === 'none') return '<span class="pill ok">无 3DS</span>';
+    if (value === 'required') return '<span class="pill warn">有 3DS</span>';
+    return '<span class="pill">未测</span>';
+  }
+
+  function billingText(b) {
+    if (!b) return '-';
+    const parts = [b.country, b.state, b.postal_code].filter(Boolean);
+    if (parts.length === 0) return '-';
+    return parts.join(' / ') + (b.line1 ? '<div class="muted">' + esc(b.line1) + '</div>' : '');
+  }
+
+  // ---- 菜单 / 视图切换 ----
+  function currentView() {
+    const hash = (location.hash || '').replace(/^#\/?/, '');
+    return VIEWS.indexOf(hash) >= 0 ? hash : 'cards';
+  }
+
+  function showView() {
+    const view = currentView();
+    VIEWS.forEach(function (name) {
+      document.getElementById('view-' + name).hidden = name !== view;
+    });
+    document.querySelectorAll('nav.menu a').forEach(function (link) {
+      link.classList.toggle('active', link.dataset.view === view);
+    });
+    if (!tokenInput.value.trim()) { summary.textContent = '未登录令牌'; return; }
+    if (view === 'cards') load().catch(function () {});
+    if (view === 'events') loadEvents().catch(function () {});
+  }
+
+  window.addEventListener('hashchange', showView);
+
+  // ---- 卡库 ----
+  function render(cards) {
+    if (!cards || cards.length === 0) {
+      rows.innerHTML = '<tr><td colspan="9" class="muted">卡库为空，先去「新增卡片」录一张</td></tr>';
+      return;
+    }
+    rows.innerHTML = cards.map(function (card) {
+      const label = card.label ? '<div class="muted">' + esc(card.label) + '</div>' : '';
+      return '<tr>' +
+        '<td><div class="mono">' + esc(card.number_masked) + '</div>' + label +
+          '<div class="muted mono">' + esc(card.brand) + ' · BIN ' + esc(card.bin) + '</div></td>' +
+        '<td class="mono">' + esc(card.expiry) + (card.expired ? ' <span class="pill bad">已过期</span>' : '') + '</td>' +
+        '<td>' + esc(card.holder) + '</td>' +
+        '<td>' + billingText(card.billing) + '</td>' +
+        '<td>' + statusPill(card.status) + '</td>' +
+        '<td>' + threeDSPill(card.three_ds) + '</td>' +
+        '<td>' + card.usage_count + '</td>' +
+        '<td class="muted">' + esc(card.last_result || '-') + '</td>' +
+        '<td>' +
+          '<button class="link" data-act="edit" data-id="' + esc(card.id) + '">编辑</button>' +
+          '<button class="link" data-act="reveal" data-id="' + esc(card.id) + '">明文</button>' +
+          '<button class="link" data-act="result" data-id="' + esc(card.id) + '">记结果</button>' +
+          '<button class="link" data-act="events" data-id="' + esc(card.id) + '" data-last4="' + esc(card.last4) + '">流水</button>' +
+          '<button class="link" data-act="toggle" data-id="' + esc(card.id) + '" data-status="' + esc(card.status) + '">' +
+            (card.status === 'active' ? '停用' : '启用') + '</button>' +
+          '<button class="link" data-act="delete" data-id="' + esc(card.id) + '">删除</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  async function load() {
+    const query = new URLSearchParams();
+    const q = document.getElementById('q').value.trim();
+    const status = document.getElementById('status-filter').value;
+    if (q) query.set('q', q);
+    if (status) query.set('status', status);
+    const data = await api('/api/cards?' + query.toString());
+    render(data.cards);
+    summary.textContent = '共 ' + data.count + ' 张 / 库内 ' + data.total + ' 张';
+  }
+
+  // ---- 新增 / 编辑 ----
+  function formValue(id) { return document.getElementById(id).value.trim(); }
+
+  function collect() {
+    return {
+      label: formValue('f-label'),
+      number: formValue('f-number'),
+      expiry: formValue('f-expiry'),
+      cvc: formValue('f-cvc'),
+      holder: formValue('f-holder'),
+      status: document.getElementById('f-status').value,
+      three_ds: document.getElementById('f-3ds').value,
+      notes: formValue('f-notes'),
+      billing: {
+        country: formValue('f-country'),
+        state: formValue('f-state'),
+        postal_code: formValue('f-postal'),
+        city: formValue('f-city'),
+        line1: formValue('f-line1')
+      }
+    };
+  }
+
+  function resetForm() {
+    ['f-label', 'f-number', 'f-expiry', 'f-cvc', 'f-holder', 'f-country', 'f-state', 'f-postal', 'f-city', 'f-line1', 'f-notes'].forEach(function (id) {
+      document.getElementById(id).value = '';
+    });
+    document.getElementById('f-status').value = 'active';
+    document.getElementById('f-3ds').value = 'unknown';
+  }
+
+  function enterCreateMode() {
+    editingId = null;
+    document.getElementById('f-number').placeholder = '16 位卡号，空格自动忽略';
+    document.getElementById('f-cvc').placeholder = '3 位';
+    document.getElementById('form-title').textContent = '新增卡片';
+    document.getElementById('save-card').textContent = '写入卡库';
+    document.getElementById('reset-form').textContent = '清空';
+    resetForm();
+  }
+
+  async function enterEditMode(id) {
+    const card = await api('/api/cards/' + id, { method: 'GET' });
+    const billing = card.billing || {};
+    document.getElementById('f-label').value = card.label || '';
+    document.getElementById('f-number').value = '';
+    document.getElementById('f-number').placeholder = '留空则不修改卡号';
+    document.getElementById('f-expiry').value = card.expiry || '';
+    document.getElementById('f-cvc').value = '';
+    document.getElementById('f-cvc').placeholder = '留空则不修改 CVV';
+    document.getElementById('f-holder').value = card.holder || '';
+    document.getElementById('f-country').value = billing.country || '';
+    document.getElementById('f-state').value = billing.state || '';
+    document.getElementById('f-postal').value = billing.postal_code || '';
+    document.getElementById('f-city').value = billing.city || '';
+    document.getElementById('f-line1').value = billing.line1 || '';
+    document.getElementById('f-status').value = card.status || 'active';
+    document.getElementById('f-3ds').value = card.three_ds || 'unknown';
+    document.getElementById('f-notes').value = card.notes || '';
+    editingId = id;
+    document.getElementById('form-title').textContent = '编辑卡片 ' + card.number_masked;
+    document.getElementById('save-card').textContent = '保存修改';
+    document.getElementById('reset-form').textContent = '取消编辑';
+  }
+
+  document.getElementById('save-card').addEventListener('click', async function () {
+    try {
+      const body = collect();
+      if (editingId) {
+        const view = await api('/api/cards/' + editingId, { method: 'PATCH', body: JSON.stringify(body) });
+        toast('已保存：' + view.number_masked);
+      } else {
+        const view = await api('/api/cards', { method: 'POST', body: JSON.stringify(body) });
+        toast('已写入：' + view.brand + ' 后四位 ' + view.last4);
+      }
+      enterCreateMode();
+      location.hash = '#/cards';
+      if (currentView() === 'cards') { await load(); }
+    } catch (error) { /* toast 已提示 */ }
+  });
+
+  document.getElementById('reset-form').addEventListener('click', function () {
+    if (editingId) { enterCreateMode(); } else { resetForm(); }
+  });
+  document.getElementById('goto-create').addEventListener('click', function () {
+    enterCreateMode();
+    location.hash = '#/new';
+  });
+
+  document.getElementById('f-number').addEventListener('input', function (event) {
+    event.target.value = event.target.value.replace(/[^0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+  });
+
+  // ---- 行操作 ----
+  rows.addEventListener('click', async function (event) {
+    const button = event.target.closest('button[data-act]');
+    if (!button) return;
+    const id = button.dataset.id;
+    const action = button.dataset.act;
+    if (action === 'edit') {
+      try { await enterEditMode(id); location.hash = '#/new'; } catch (error) { /* ignore */ }
+    }
+    if (action === 'reveal') { await openReveal(id); }
+    if (action === 'result') { openResult(id); }
+    if (action === 'events') {
+      document.getElementById('event-filter').value = button.dataset.last4 || id;
+      location.hash = '#/events';
+    }
+    if (action === 'toggle') {
+      const next = button.dataset.status === 'active' ? 'paused' : 'active';
+      try {
+        await api('/api/cards/' + id, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+        await load();
+      } catch (error) { /* ignore */ }
+    }
+    if (action === 'delete') {
+      if (!confirm('确认从卡库删除这张卡？删除后明文不可恢复。')) return;
+      try {
+        await api('/api/cards/' + id, { method: 'DELETE' });
+        toast('已删除');
+        await load();
+      } catch (error) { /* ignore */ }
+    }
+  });
+
+  // ---- 明文弹窗 ----
+  const revealDialog = document.getElementById('reveal-dialog');
+  async function openReveal(id) {
+    try {
+      const data = await api('/api/cards/' + id + '/reveal', { method: 'POST' });
+      document.getElementById('r-number').textContent = data.number;
+      document.getElementById('r-expiry').textContent = data.expiry;
+      document.getElementById('r-cvc').textContent = data.cvc;
+      document.getElementById('r-holder').textContent = data.holder || '-';
+      const b = data.billing || {};
+      document.getElementById('r-billing').textContent = [b.country, b.state, b.postal_code, b.city, b.line1].filter(Boolean).join(' / ') || '-';
+      revealDialog.showModal();
+      clearTimeout(revealTimer);
+      revealTimer = setTimeout(clearReveal, 10000);
+    } catch (error) { /* ignore */ }
+  }
+
+  function clearReveal() {
+    document.getElementById('r-number').textContent = '-';
+    document.getElementById('r-cvc').textContent = '-';
+  }
+
+  document.getElementById('r-close').addEventListener('click', function () {
+    clearReveal();
+    revealDialog.close();
+  });
+  document.getElementById('r-copy').addEventListener('click', async function () {
+    try { await navigator.clipboard.writeText(document.getElementById('r-number').textContent); toast('卡号已复制'); } catch (e) { toast('复制失败', true); }
+  });
+  document.getElementById('r-copy-cvv').addEventListener('click', async function () {
+    try { await navigator.clipboard.writeText(document.getElementById('r-cvc').textContent); toast('CVV 已复制'); } catch (e) { toast('复制失败', true); }
+  });
+
+  // ---- 结果弹窗 ----
+  const resultDialog = document.getElementById('result-dialog');
+  function openResult(id) { resultTarget = id; resultDialog.showModal(); }
+  document.getElementById('res-cancel').addEventListener('click', function () { resultDialog.close(); });
+  document.getElementById('res-save').addEventListener('click', async function () {
+    try {
+      await api('/api/cards/' + resultTarget + '/result', {
+        method: 'POST',
+        body: JSON.stringify({
+          result: document.getElementById('res-result').value,
+          three_ds: document.getElementById('res-3ds').value,
+          note: document.getElementById('res-note').value.trim()
+        })
+      });
+      resultDialog.close();
+      toast('结果已记录');
+      await load();
+    } catch (error) { /* ignore */ }
+  });
+
+  // ---- 审计流水 ----
+  function renderEvents(events) {
+    if (!events || events.length === 0) {
+      eventRows.innerHTML = '<tr><td colspan="4" class="muted">没有匹配的流水</td></tr>';
+      return;
+    }
+    eventRows.innerHTML = events.map(function (event) {
+      const at = new Date(event.at).toLocaleString('zh-CN', { hour12: false });
+      const card = event.number_masked
+        ? '<span class="mono">' + esc(event.number_masked) + '</span>' + (event.label ? '<div class="muted">' + esc(event.label) + '</div>' : '')
+        : '<span class="muted">' + esc(event.card_id) + '</span>';
+      return '<tr><td class="muted">' + esc(at) + '</td><td>' + card + '</td><td>' + esc(event.action) + '</td><td class="muted">' + esc(event.note || '') + '</td></tr>';
+    }).join('');
+  }
+
+  async function loadEvents() {
+    const limit = document.getElementById('event-limit').value || '300';
+    const data = await api('/api/events?limit=' + encodeURIComponent(limit));
+    auditEvents = data.events || [];
+    applyEventFilter();
+    summary.textContent = '流水 ' + auditEvents.length + ' 条';
+  }
+
+  let auditEvents = [];
+
+  function applyEventFilter() {
+    const query = document.getElementById('event-filter').value.trim().toLowerCase();
+    if (!query) { renderEvents(auditEvents); return; }
+    renderEvents(auditEvents.filter(function (event) {
+      const haystack = [event.card_id, event.number_masked, event.label, event.action, event.note].join(' ').toLowerCase();
+      return haystack.indexOf(query) >= 0;
+    }));
+  }
+
+  document.getElementById('reload-events').addEventListener('click', function () { loadEvents().catch(function () {}); });
+  document.getElementById('event-limit').addEventListener('change', function () { loadEvents().catch(function () {}); });
+  document.getElementById('event-filter').addEventListener('input', applyEventFilter);
+
+  // ---- 头部按钮 ----
+  document.getElementById('save-token').addEventListener('click', function () {
+    sessionStorage.setItem('paylink-admin-token', tokenInput.value.trim());
+    toast('令牌已保存到本标签页');
+    showView();
+  });
+  tokenInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') document.getElementById('save-token').click();
+  });
+  document.getElementById('refresh').addEventListener('click', function () {
+    if (currentView() === 'events') { loadEvents().catch(function () {}); } else { load().catch(function () {}); }
+  });
+  document.getElementById('q').addEventListener('input', function () {
+    clearTimeout(load.timer);
+    load.timer = setTimeout(function () { load().catch(function () {}); }, 260);
+  });
+  document.getElementById('status-filter').addEventListener('change', function () { load().catch(function () {}); });
+
+  enterCreateMode();
+  showView();
+})();
+</script>
+</body>
+</html>

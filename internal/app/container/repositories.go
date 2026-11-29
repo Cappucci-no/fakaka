@@ -6,6 +6,7 @@ import (
 	affiliategormstore "github.com/Fakaka/internal/modules/affiliate/infrastructure/gormstore"
 	apicredentialgormstore "github.com/Fakaka/internal/modules/apicredential/infrastructure/gormstore"
 	auditloggormstore "github.com/Fakaka/internal/modules/auditlog/infrastructure/gormstore"
+	cardpoolgormstore "github.com/Fakaka/internal/modules/cardpool/infrastructure/gormstore"
 	cardsecretgormstore "github.com/Fakaka/internal/modules/cardsecret/infrastructure/gormstore"
 	cartgormstore "github.com/Fakaka/internal/modules/cart/infrastructure/gormstore"
 	categorygormstore "github.com/Fakaka/internal/modules/catalog/category/infrastructure/gormstore"
@@ -53,6 +54,8 @@ func (c *Container) initRepositories() error {
 	c.PaymentChannelStore = paymentgormstore.NewChannelStore(db)
 	c.CardSecretRepo = cardsecretgormstore.New(db)
 	c.CardSecretBatchRepo = cardsecretgormstore.NewBatch(db)
+	c.ChargeCodeRepo = cardpoolgormstore.NewChargeCodeStore(db)
+	c.CardPoolProxyRepo = cardpoolgormstore.NewProxyStore(db, cardpoolgormstore.CardCipherProvider())
 	c.GiftCardRepo = giftcardgormstore.New(db)
 	c.FulfillmentStore = fulfillmentgormstore.New(db)
 	c.ProductRepo = productgormstore.NewProductStore(db)

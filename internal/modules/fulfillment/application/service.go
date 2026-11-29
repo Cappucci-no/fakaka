@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	cardpoolcontract "github.com/Fakaka/internal/modules/cardpool/contract"
 	fulfillmentcontract "github.com/Fakaka/internal/modules/fulfillment/contract"
 	fulfillmentdomain "github.com/Fakaka/internal/modules/fulfillment/domain"
 	externalidentitycontract "github.com/Fakaka/internal/modules/identity/externalidentity/contract"
@@ -32,6 +33,7 @@ type Service struct {
 	defaultEmailConfig    config.EmailConfig
 	downstreamCallbackSvc DownstreamCallbackEnqueuer
 	userOAuthIdentityRepo externalidentitycontract.Store
+	chargeCodes           cardpoolcontract.ChargeCodeIssuer
 }
 
 type BotNotifier interface {
@@ -56,6 +58,7 @@ type Options struct {
 	SettingService        *settingsapp.Service
 	DefaultEmailConfig    config.EmailConfig
 	ExternalIdentityStore externalidentitycontract.Store
+	ChargeCodes           cardpoolcontract.ChargeCodeIssuer
 }
 
 // New 创建交付服务。
@@ -70,6 +73,7 @@ func New(
 		settingService:        opts.SettingService,
 		defaultEmailConfig:    opts.DefaultEmailConfig,
 		userOAuthIdentityRepo: opts.ExternalIdentityStore,
+		chargeCodes:           opts.ChargeCodes,
 	}
 }
 
@@ -241,11 +245,43 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 		return nil, ErrFulfillmentInvalid
 	}
 
+	autoCount, chargeCodeCount := 0, 0
 	for _, item := range order.Items {
-		if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeAuto {
+		switch strings.TrimSpace(item.FulfillmentType) {
+		case constants.FulfillmentTypeAuto:
+			autoCount++
+		case constants.FulfillmentTypeChargeCode:
+			chargeCodeCount++
+		default:
 			return nil, ErrFulfillmentNotAuto
 		}
 	}
+	if chargeCodeCount > 0 && s.chargeCodes == nil {
+		return nil, ErrFulfillmentNotAuto
+	}
+
+	// 兑换码的预留必须在订单事务之外：卡池是另一个模块的库，事务内跨连接操作会
+	// 在 SQLite 单写连接下死锁。先预留，事务失败再回滚。
+	codeLines := make(map[uint][]string, chargeCodeCount)
+	if chargeCodeCount > 0 {
+		for _, item := range order.Items {
+			if strings.TrimSpace(item.FulfillmentType) != constants.FulfillmentTypeChargeCode {
+				continue
+			}
+			codes, err := s.chargeCodes.ReserveForOrder(orderID, item.ID, item.Quantity)
+			if err != nil {
+				_ = s.chargeCodes.ReleaseForOrder(orderID)
+				return nil, err
+			}
+			codeLines[item.ID] = codes
+		}
+	}
+	releaseCodes := true
+	defer func() {
+		if releaseCodes && s.chargeCodes != nil {
+			_ = s.chargeCodes.ReleaseForOrder(orderID)
+		}
+	}()
 
 	now := time.Now()
 	var fulfillment *fulfillmentdomain.Fulfillment
@@ -278,6 +314,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 		for _, item := range order.Items {
 			if item.ProductID == 0 || item.Quantity <= 0 {
 				return ErrFulfillmentInvalid
+			}
+			if strings.TrimSpace(item.FulfillmentType) == constants.FulfillmentTypeChargeCode {
+				continue
 			}
 			key := orderdomain.ItemKey(item.ProductID, item.SKUID)
 			cachedReserved := reservedByKey[key]
@@ -320,7 +359,12 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 			return ErrCardSecretInsufficient
 		}
 
-		payload := strings.Join(secretLines, "\n")
+		delivered := make([]string, 0, len(secretLines)+len(order.Items))
+		delivered = append(delivered, secretLines...)
+		for _, item := range order.Items {
+			delivered = append(delivered, codeLines[item.ID]...)
+		}
+		payload := strings.Join(delivered, "\n")
 		fulfillment = &fulfillmentdomain.Fulfillment{
 			OrderID:     orderID,
 			Type:        constants.FulfillmentTypeAuto,
@@ -341,6 +385,9 @@ func (s *Service) CreateAuto(orderID uint) (*fulfillmentdomain.Fulfillment, erro
 		}
 		return nil
 	})
+	if err == nil {
+		releaseCodes = false
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrFulfillmentExists):

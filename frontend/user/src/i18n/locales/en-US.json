@@ -1780,5 +1780,34 @@
     "authInvalid": "Credentials mismatch, please try again",
     "authSubmit": "Save and search",
     "authClear": "Clear saved info"
+  },
+  "autoCharge": {
+    "title": "Auto top-up",
+    "subtitle": "Paste your charge code and ChatGPT session, and our card pool completes the top-up automatically — usually within 30–60 seconds.",
+    "steps": {
+      "code": "Paste the charge code you received (format ABCD-EFGH-JKMN-PQRS)",
+      "session": "Paste your ChatGPT session (session-token cookie or access token)",
+      "submit": "Start the top-up; the code is consumed once it succeeds"
+    },
+    "form": {
+      "code": "Charge code",
+      "codePlaceholder": "ABCD-EFGH-JKMN-PQRS",
+      "session": "ChatGPT session",
+      "sessionPlaceholder": "__Secure-next-auth.session-token=… or an accessToken starting with eyJ",
+      "sessionHint": "Used only for this top-up; never stored or echoed, and cleared afterwards.",
+      "submit": "Start top-up",
+      "running": "Running… up to 60s",
+      "reset": "Clear",
+      "timing": "Keep this page open while it runs"
+    },
+    "result": {
+      "ok": "Top-up succeeded, Plus is active",
+      "pending": "Not successful this time",
+      "status": "Status",
+      "amount": "Charged",
+      "retryHint": "Your code was not consumed. Check the session and retry; a code allows 3 attempts.",
+      "failure": "Failure code"
+    },
+    "notice": "The charge code is only valid for this store's top-up service. Your session is used for this request only and is never stored."
   }
 }

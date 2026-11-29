@@ -22,9 +22,11 @@ const (
 
 // 交付类型与状态常量
 const (
-	FulfillmentTypeAuto        = "auto"
-	FulfillmentTypeManual      = "manual"
-	FulfillmentTypeUpstream    = "upstream"
+	FulfillmentTypeAuto     = "auto"
+	FulfillmentTypeManual   = "manual"
+	FulfillmentTypeUpstream = "upstream"
+	// FulfillmentTypeChargeCode 由卡池发放一次性兑换码，用户到前台自行兑换自动充值。
+	FulfillmentTypeChargeCode  = "charge_code"
 	FulfillmentStatusPending   = "pending"
 	FulfillmentStatusDelivered = "delivered"
 )

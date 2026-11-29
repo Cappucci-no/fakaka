@@ -10,6 +10,8 @@ import (
 	auditlogapp "github.com/Fakaka/internal/modules/auditlog/application"
 	auditlogcontract "github.com/Fakaka/internal/modules/auditlog/contract"
 	captchaapp "github.com/Fakaka/internal/modules/captcha/application"
+	cardpoolapp "github.com/Fakaka/internal/modules/cardpool/application"
+	cardpoolgormstore "github.com/Fakaka/internal/modules/cardpool/infrastructure/gormstore"
 	cardsecretapp "github.com/Fakaka/internal/modules/cardsecret/application"
 	cardsecretgormstore "github.com/Fakaka/internal/modules/cardsecret/infrastructure/gormstore"
 	cartapp "github.com/Fakaka/internal/modules/cart/application"
@@ -100,6 +102,8 @@ type Container struct {
 	PaymentStore           paymentcontract.Store
 	PaymentChannelStore    paymentcontract.ChannelStore
 	CardSecretRepo         *cardsecretgormstore.Store
+	ChargeCodeRepo         *cardpoolgormstore.ChargeCodeStore
+	CardPoolProxyRepo      *cardpoolgormstore.ProxyStore
 	CardSecretBatchRepo    *cardsecretgormstore.BatchStore
 	GiftCardRepo           *giftcardgormstore.Store
 	FulfillmentStore       fulfillmentcontract.Store
@@ -166,6 +170,9 @@ type Container struct {
 	PromotionAdminService         *promotionapp.AdminService
 	PaymentService                *paymentapp.PaymentService
 	CardSecretService             *cardsecretapp.Service
+	CardPoolService               *cardpoolapp.Service
+	CardPoolProxyPool             *cardpoolapp.ProxyPool
+	ChargeCodeService             *cardpoolapp.ChargeCodeService
 	GiftCardService               *giftcardapp.Service
 	UserLoginLogService           *auditlogapp.UserLoginService
 	AuthzAuditService             *auditlogapp.AuthzService

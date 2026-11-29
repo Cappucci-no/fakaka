@@ -7,6 +7,7 @@ import (
 	"github.com/Fakaka/internal/config"
 	"github.com/Fakaka/internal/constants"
 	"github.com/Fakaka/internal/logger"
+	cardpoolgormstore "github.com/Fakaka/internal/modules/cardpool/infrastructure/gormstore"
 	alipayadapter "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/adapters/alipay"
 	bepusdtadapter "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/adapters/bepusdt"
 	dujiaopayadapter "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/adapters/dujiaopay"
@@ -18,8 +19,27 @@ import (
 	tokenpayadapter "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/adapters/tokenpay"
 	wechatpayadapter "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/adapters/wechatpay"
 	paymentprovider "github.com/Fakaka/internal/modules/payment/infrastructure/gateway/provider"
+	"github.com/Fakaka/internal/paylink"
+	"github.com/Fakaka/internal/platform/database/gormdb"
 	"github.com/Fakaka/internal/queue"
 )
+
+// migrateLegacyCardPool 把旧的 cards.json 卡库一次性搬进库表（幂等，文件不存在或
+// 库里已有卡时什么都不做）。
+func migrateLegacyCardPool() error {
+	imported, err := cardpoolgormstore.MigrateCardFile(
+		gormdb.DB,
+		paylink.DefaultCardStorePath(),
+		cardpoolgormstore.CardCipherProvider(),
+	)
+	if err != nil {
+		return err
+	}
+	if imported > 0 {
+		logger.Infow("card_pool_legacy_migrated", "cards", imported)
+	}
+	return nil
+}
 
 // NewContainer 初始化应用依赖容器。
 func NewContainer(cfg *config.Config) (*Container, error) {
@@ -49,6 +69,10 @@ func NewContainer(cfg *config.Config) (*Container, error) {
 		return nil, err
 	}
 	c.initServices()
+	if err := migrateLegacyCardPool(); err != nil {
+		// 卡池迁移失败不该阻断启动：后台卡库接口会返回「不可用」，人工补密钥后重启即可。
+		logger.Warnw("card_pool_legacy_migration_failed", "error", err)
+	}
 	return c, nil
 }
 

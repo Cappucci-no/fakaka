@@ -2,12 +2,16 @@ package container
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Fakaka/internal/logger"
 	"github.com/Fakaka/internal/modules/content/infrastructure/gormstore"
 	"github.com/Fakaka/internal/platform/database/gormdb"
 	"github.com/Fakaka/internal/queue"
 
+	cardpoolapp "github.com/Fakaka/internal/modules/cardpool/application"
+	cardpoolcontract "github.com/Fakaka/internal/modules/cardpool/contract"
+	cardpoolgormstore "github.com/Fakaka/internal/modules/cardpool/infrastructure/gormstore"
 	cardsecretapp "github.com/Fakaka/internal/modules/cardsecret/application"
 	cartapp "github.com/Fakaka/internal/modules/cart/application"
 	categoryapp "github.com/Fakaka/internal/modules/catalog/category/application"
@@ -21,6 +25,7 @@ import (
 	memberlevelapp "github.com/Fakaka/internal/modules/memberlevel/application"
 	orderapp "github.com/Fakaka/internal/modules/order/application"
 	orderrefund "github.com/Fakaka/internal/modules/order/application/refund"
+	ordercontract "github.com/Fakaka/internal/modules/order/contract"
 	orderqueue "github.com/Fakaka/internal/modules/order/infrastructure/queueadapter"
 	orderriskapp "github.com/Fakaka/internal/modules/orderrisk/application"
 	orderrisklimiter "github.com/Fakaka/internal/modules/orderrisk/infrastructure/redislimiter"
@@ -120,6 +125,17 @@ func (c *Container) initApplicationServices() {
 		RiskControlService:      c.OrderRiskControlService,
 		ExpireMinutes:           c.Config.Order.PaymentExpireMinutes,
 	})
+	cardPoolStore := cardpoolgormstore.NewCardStore(gormdb.DB, cardpoolgormstore.CardCipherProvider())
+	c.CardPoolService = cardpoolapp.NewRepositoryService(cardPoolStore)
+	c.CardPoolProxyPool = cardpoolapp.NewProxyPool(c.CardPoolProxyRepo)
+	c.CardPoolService.SetProxyPool(c.CardPoolProxyPool)
+	c.ChargeCodeService = cardpoolapp.NewChargeCodeService(
+		c.ChargeCodeRepo,
+		c.CardPoolService,
+		cardpoolgormstore.CardCipherProvider(),
+	)
+	c.ChargeCodeService.SetOrderStatusReader(orderStatusAdapter{store: c.OrderStore})
+
 	c.FulfillmentService = fulfillmentapp.New(fulfillmentapp.Options{
 		OrderStore:            c.OrderStore,
 		FulfillmentStore:      c.FulfillmentStore,
@@ -128,6 +144,7 @@ func (c *Container) initApplicationServices() {
 		SettingService:        c.SettingService,
 		DefaultEmailConfig:    c.Config.Email,
 		ExternalIdentityStore: c.ExternalIdentityStore,
+		ChargeCodes:           c.ChargeCodeService,
 	})
 	c.CardSecretService = cardsecretapp.NewService(cardsecretapp.ServiceOptions{
 		Secrets:      c.CardSecretRepo,
@@ -148,4 +165,27 @@ func (c *Container) initApplicationServices() {
 		gormstore.NewBannerStore(gormdb.DB),
 		contentapp.SystemClock{},
 	)
+}
+
+// 卡池端口与库实现之间的编译期契约：任何一方改签名都会在这里报错。
+var _ cardpoolapp.CardRepository = (*cardpoolgormstore.CardStore)(nil)
+
+// 兑换码对履约模块暴露的窄接口契约。
+var _ cardpoolcontract.ChargeCodeIssuer = (*cardpoolapp.ChargeCodeService)(nil)
+
+// var _ cardpoolcontract.ChargeCodeIssuer = (*cardpoolapp.ChargeCodeService)(nil) 的断言放在
+// 兑换码服务装配处（见 initServices），这里只做订单状态的读取适配。
+type orderStatusAdapter struct {
+	store ordercontract.Store
+}
+
+func (a orderStatusAdapter) OrderStatus(orderID uint) (string, error) {
+	order, err := a.store.GetByID(orderID)
+	if err != nil {
+		return "", err
+	}
+	if order == nil {
+		return "", fmt.Errorf("order %d not found", orderID)
+	}
+	return order.Status, nil
 }

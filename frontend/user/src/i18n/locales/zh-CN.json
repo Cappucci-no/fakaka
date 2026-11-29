@@ -1780,5 +1780,34 @@
     "label": "购买身份",
     "member": "会员购买",
     "guest": "游客可购"
+  },
+  "autoCharge": {
+    "title": "自动充值",
+    "subtitle": "粘贴兑换码与 ChatGPT 登录态，系统会用企业卡池自动完成充值，通常 30–60 秒出结果。",
+    "steps": {
+      "code": "粘贴购买后拿到的兑换码（形如 ABCD-EFGH-JKMN-PQRS）",
+      "session": "粘贴 ChatGPT 登录态（session-token Cookie 串或 accessToken）",
+      "submit": "点击开始充值，成功后兑换码立即失效"
+    },
+    "form": {
+      "code": "兑换码",
+      "codePlaceholder": "ABCD-EFGH-JKMN-PQRS",
+      "session": "ChatGPT 登录态",
+      "sessionPlaceholder": "__Secure-next-auth.session-token=… 或 eyJ 开头的 accessToken",
+      "sessionHint": "登录态只在本次充值使用，不保存、不回显；充值完成后自动清空。",
+      "submit": "开始充值",
+      "running": "充值中…最多 60 秒",
+      "reset": "清空",
+      "timing": "期间请不要关闭页面"
+    },
+    "result": {
+      "ok": "充值成功，Plus 已开通",
+      "pending": "本次未成功",
+      "status": "状态",
+      "amount": "扣款金额",
+      "retryHint": "兑换码未被扣除，可检查登录态后重试；同一兑换码最多尝试 3 次。",
+      "failure": "失败码"
+    },
+    "notice": "兑换码只用于本店代充服务，请勿泄露；登录态仅用于此次充值，不会保存到服务器。"
   }
 }

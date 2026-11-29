@@ -9,6 +9,7 @@ import (
 	apicredentialtransport "github.com/Fakaka/internal/modules/apicredential/transport/http"
 	auditlogtransport "github.com/Fakaka/internal/modules/auditlog/transport/http"
 	captchatransport "github.com/Fakaka/internal/modules/captcha/transport/http"
+	cardpoolhttp "github.com/Fakaka/internal/modules/cardpool/transport/http"
 	carttransport "github.com/Fakaka/internal/modules/cart/transport/http"
 	categoryhttp "github.com/Fakaka/internal/modules/catalog/category/transport/http"
 	producthttp "github.com/Fakaka/internal/modules/catalog/product/transport/http"
@@ -82,6 +83,8 @@ func registerStorefrontRoutes(
 		captchatransport.RegisterPublicRoutes(public, captchatransport.NewPublicHandler(c.CaptchaService))
 		affiliatetransport.RegisterPublicRoutes(public, affiliateHandler)
 		memberleveltransport.RegisterPublicRoutes(public, publicMemberLevelHandler)
+		// 自动充值兑换：粘贴兑换码 + ChatGPT 登录态，后台同步跑卡直付。
+		cardpoolhttp.RegisterPublicChargeRoutes(public, cardpoolhttp.NewPublicChargeHandler(c.ChargeCodeService))
 	}
 
 	// 游客接口

@@ -9,6 +9,8 @@ export const fulfillmentTypeLabel = (t: TranslateFn, type?: string, scope: Fulfi
     manual: t(`${baseKey}.manual`),
     auto: t(`${baseKey}.auto`),
     upstream: t(`${baseKey}.manual`),
+    // 兑换码交付对用户来说仍是"自动交付"：付款后立刻拿到码。
+    charge_code: t(`${baseKey}.auto`),
   }
   return map[type] || type
 }

@@ -328,6 +328,30 @@ const routes = [
         meta: { permission: 'GET:/admin/api-credentials' },
       },
       {
+        path: 'payment-cards',
+        name: 'payment-cards',
+        component: () => import('@/views/admin/CardPool.vue'),
+        meta: { permission: 'GET:/admin/payment-cards' },
+      },
+      {
+        path: 'payment-cards/audit',
+        name: 'payment-cards-audit',
+        component: () => import('@/views/admin/cardPool/CardPoolAudit.vue'),
+        meta: { permission: 'GET:/admin/payment-cards/events' },
+      },
+      {
+        path: 'charge-codes',
+        name: 'charge-codes',
+        component: () => import('@/views/admin/cardPool/CardPoolCodes.vue'),
+        meta: { permission: 'GET:/admin/charge-codes' },
+      },
+      {
+        path: 'egress-proxies',
+        name: 'egress-proxies',
+        component: () => import('@/views/admin/cardPool/CardPoolProxies.vue'),
+        meta: { permission: 'GET:/admin/egress-proxies' },
+      },
+      {
         path: 'telegram-bot',
         name: 'telegram-bot',
         component: () => import('@/views/admin/TelegramBot.vue'),

@@ -1780,5 +1780,34 @@
     "authInvalid": "資訊不匹配，請重新輸入",
     "authSubmit": "保存並查詢",
     "authClear": "清除已保存資訊"
+  },
+  "autoCharge": {
+    "title": "自動儲值",
+    "subtitle": "貼上兌換碼與 ChatGPT 登入態，系統會用企業卡池自動完成儲值，通常 30–60 秒出結果。",
+    "steps": {
+      "code": "貼上購買後拿到的兌換碼（形如 ABCD-EFGH-JKMN-PQRS）",
+      "session": "貼上 ChatGPT 登入態（session-token Cookie 串或 accessToken）",
+      "submit": "點擊開始儲值，成功後兌換碼立即失效"
+    },
+    "form": {
+      "code": "兌換碼",
+      "codePlaceholder": "ABCD-EFGH-JKMN-PQRS",
+      "session": "ChatGPT 登入態",
+      "sessionPlaceholder": "__Secure-next-auth.session-token=… 或 eyJ 開頭的 accessToken",
+      "sessionHint": "登入態只在本次儲值使用，不保存、不回顯；完成後自動清空。",
+      "submit": "開始儲值",
+      "running": "儲值中…最多 60 秒",
+      "reset": "清空",
+      "timing": "期間請不要關閉頁面"
+    },
+    "result": {
+      "ok": "儲值成功，Plus 已開通",
+      "pending": "本次未成功",
+      "status": "狀態",
+      "amount": "扣款金額",
+      "retryHint": "兌換碼未被扣除，可檢查登入態後重試；同一兌換碼最多嘗試 3 次。",
+      "failure": "失敗碼"
+    },
+    "notice": "兌換碼只用於本店代儲服務，請勿洩露；登入態僅用於此次儲值，不會保存到伺服器。"
   }
 }

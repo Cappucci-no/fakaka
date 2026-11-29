@@ -284,6 +284,11 @@ const router = createRouter({
             component: templateView('Notice', noticeViewLoader),
         },
         {
+            path: '/auto-charge',
+            name: 'auto-charge',
+            component: () => import('@/views/AutoCharge.vue'),
+        },
+        {
             path: '/about',
             name: 'about',
             component: templateView('About', () => import('../views/About.vue')),

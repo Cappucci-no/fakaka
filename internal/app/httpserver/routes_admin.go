@@ -10,6 +10,7 @@ import (
 	affiliatetransport "github.com/Fakaka/internal/modules/affiliate/transport/http"
 	apicredentialtransport "github.com/Fakaka/internal/modules/apicredential/transport/http"
 	auditlogtransport "github.com/Fakaka/internal/modules/auditlog/transport/http"
+	cardpooltransport "github.com/Fakaka/internal/modules/cardpool/transport/http"
 	cardsecrettransport "github.com/Fakaka/internal/modules/cardsecret/transport/http"
 	categoryhttp "github.com/Fakaka/internal/modules/catalog/category/transport/http"
 	mappinghttp "github.com/Fakaka/internal/modules/catalog/mapping/transport/http"
@@ -170,6 +171,11 @@ func registerAdminRoutes(
 
 	// 会员等级
 	memberleveltransport.RegisterAdminRoutes(authorized, adminMemberLevelHandler)
+
+	// 卡库（paylink 卡池）：卡号与 CVV 加密存放在 PAYLINK_CARDS 指向的文件里
+	cardpooltransport.RegisterAdminRoutes(authorized, cardpooltransport.NewAdminHandler(c.CardPoolService))
+	cardpooltransport.RegisterChargeCodeAdminRoutes(authorized, cardpooltransport.NewAdminChargeCodeHandler(c.ChargeCodeService))
+	cardpooltransport.RegisterProxyAdminRoutes(authorized, cardpooltransport.NewAdminProxyHandler(c.CardPoolProxyPool))
 
 	// 支付渠道与支付记录
 	paymenttransport.RegisterAdminChannelRoutes(paymentProtected, adminPaymentChannelHandler)

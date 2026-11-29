@@ -8,6 +8,7 @@ import (
 	affiliatedomain "github.com/Fakaka/internal/modules/affiliate/domain"
 	apicredentialdomain "github.com/Fakaka/internal/modules/apicredential/domain"
 	auditlogdomain "github.com/Fakaka/internal/modules/auditlog/domain"
+	cardpooldomain "github.com/Fakaka/internal/modules/cardpool/domain"
 	cardsecretdomain "github.com/Fakaka/internal/modules/cardsecret/domain"
 	cartdomain "github.com/Fakaka/internal/modules/cart/domain"
 	categorydomain "github.com/Fakaka/internal/modules/catalog/category/domain"
@@ -69,6 +70,10 @@ func AutoMigrate() error {
 		&cartdomain.Item{},
 		&paymentdomain.PaymentChannel{},
 		&paymentdomain.Payment{},
+		&cardpooldomain.CardRecord{},
+		&cardpooldomain.CardEventRecord{},
+		&cardpooldomain.Proxy{},
+		&cardpooldomain.ChargeCode{},
 		&cardsecretdomain.Secret{},
 		&cardsecretdomain.Batch{},
 		&giftcarddomain.GiftCard{},
