@@ -15,7 +15,7 @@ import (
 	"github.com/Fakaka/internal/logger"
 	channelclientapp "github.com/Fakaka/internal/modules/channelclient/application"
 	"github.com/Fakaka/internal/queue"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/hibiken/asynq"
 )
@@ -85,7 +85,7 @@ func (c *Consumer) handleBotNotify(_ context.Context, task *asynq.Task) error {
 		return nil
 	}
 	body, _ := json.Marshal(requestBody)
-	signature := upstream.Sign(channelEndpoint.ChannelSecret, "POST", path, timestamp, body)
+	signature := protocol.Sign(channelEndpoint.ChannelSecret, "POST", path, timestamp, body)
 
 	requestURL, err := buildBotNotifyRequestURL(channelEndpoint.CallbackURL, path)
 	if err != nil {

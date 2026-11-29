@@ -100,7 +100,7 @@ type ProductMappingRepository interface {
 }
 
 type SKUMappingRepository interface {
-	GetByLocalSKUID(skuID uint) (*mappingdomain.SKUMapping, error)
+	ListByLocalSKUID(skuID uint) ([]mappingdomain.SKUMapping, error)
 }
 
 type MemberLevelService interface {

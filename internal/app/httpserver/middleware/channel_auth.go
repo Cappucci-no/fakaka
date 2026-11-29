@@ -10,7 +10,7 @@ import (
 	"github.com/Fakaka/internal/logger"
 	channelclientapp "github.com/Fakaka/internal/modules/channelclient/application"
 	"github.com/Fakaka/internal/platform/http/response"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,7 +38,7 @@ func ChannelAPIAuthMiddleware(container *container.Container) gin.HandlerFunc {
 			return
 		}
 
-		timestamp, err := upstream.ParseTimestamp(timestampStr)
+		timestamp, err := protocol.ParseTimestamp(timestampStr)
 		if err != nil {
 			response.ChannelError(c, http.StatusUnauthorized, response.CodeUnauthorized, i18n.T(i18n.ResolveLocale(c), "error.unauthorized"), "channel_client_unauthorized")
 			c.Abort()

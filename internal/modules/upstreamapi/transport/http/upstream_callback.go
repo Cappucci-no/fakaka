@@ -12,7 +12,7 @@ import (
 	"github.com/Fakaka/internal/logger"
 	procurementcontract "github.com/Fakaka/internal/modules/procurement/contract"
 	"github.com/Fakaka/internal/shared/jsonmap"
-	upstreamadapter "github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 
 	"github.com/gin-gonic/gin"
 )
@@ -36,22 +36,22 @@ type callbackPayload struct {
 // HandleCallback POST /api/v1/upstream/callback (A 站点接收 B 站回调)
 func (h *Handler) HandleCallback(c *gin.Context) {
 	// ---- 签名验证 ----
-	apiKey := c.GetHeader(upstreamadapter.HeaderApiKey)
-	timestampStr := c.GetHeader(upstreamadapter.HeaderTimestamp)
-	signature := c.GetHeader(upstreamadapter.HeaderSignature)
+	apiKey := c.GetHeader(protocol.HeaderAPIKey)
+	timestampStr := c.GetHeader(protocol.HeaderTimestamp)
+	signature := c.GetHeader(protocol.HeaderSignature)
 
 	if apiKey == "" || timestampStr == "" || signature == "" {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "missing authentication headers"})
 		return
 	}
 
-	timestamp, err := upstreamadapter.ParseTimestamp(timestampStr)
+	timestamp, err := protocol.ParseTimestamp(timestampStr)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "invalid timestamp"})
 		return
 	}
 
-	if !upstreamadapter.IsTimestampValid(timestamp) {
+	if !protocol.IsTimestampValid(timestamp) {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "timestamp expired"})
 		return
 	}
@@ -91,7 +91,7 @@ func (h *Handler) HandleCallback(c *gin.Context) {
 		apiSecret = decrypted
 	}
 
-	if !upstreamadapter.Verify(apiSecret, "POST", "/api/v1/upstream/callback", signature, timestamp, body) {
+	if !protocol.Verify(apiSecret, "POST", "/api/v1/upstream/callback", signature, timestamp, body) {
 		logger.Warnw("upstream_callback_signature_invalid", "api_key", apiKey)
 		c.JSON(http.StatusOK, gin.H{"ok": false, "message": "signature verification failed"})
 		return

@@ -1,16 +1,19 @@
+// 上游对接的稳定契约：适配器接口与协议无关的 DTO。
+//
+// 分层约定：
+//   - 本包：只有接口与数据结构，不依赖任何具体协议实现；
+//   - protocol/：签名、HTTP 客户端、错误归一化等协议内核，供各适配器复用；
+//   - <协议名>/：每家上游一个子包，只做「自家 wire format → 契约 DTO」的映射；
+//     与已有协议同源的实现（仅头前缀/个别路由不同）直接复用，不重复实现；
+//   - registry/：协议注册表，新增一家上游在这里加一行。
 package upstream
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
-	siteconnectiondomain "github.com/Fakaka/internal/modules/siteconnection/domain"
-
 	productdomain "github.com/Fakaka/internal/modules/catalog/product/domain"
-
-	"github.com/Fakaka/internal/constants"
 	"github.com/Fakaka/internal/shared/jsonmap"
 )
 
@@ -179,14 +182,4 @@ type Adapter interface {
 
 	// DownloadImage 下载图片到本地
 	DownloadImage(ctx context.Context, imageURL string) (localPath string, err error)
-}
-
-// NewAdapter 根据协议类型创建适配器
-func NewAdapter(conn *siteconnectiondomain.Connection, uploadsDir string) (Adapter, error) {
-	switch conn.Protocol {
-	case constants.ConnectionProtocolDujiaoNext:
-		return NewDujiaoNextAdapter(conn, uploadsDir), nil
-	default:
-		return nil, fmt.Errorf("unsupported protocol: %s", conn.Protocol)
-	}
 }

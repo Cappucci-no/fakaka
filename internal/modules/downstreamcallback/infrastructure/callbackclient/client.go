@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	downstreamcontract "github.com/Fakaka/internal/modules/downstreamcallback/contract"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 )
 
 const signaturePath = "/api/v1/upstream/callback"
@@ -38,15 +38,15 @@ func (c *Client) Send(ctx context.Context, request downstreamcontract.DeliveryRe
 	if err != nil {
 		return err
 	}
-	signature := upstream.Sign(request.APISecret, http.MethodPost, signaturePath, request.Payload.Timestamp, body)
+	signature := protocol.Sign(request.APISecret, http.MethodPost, signaturePath, request.Payload.Timestamp, body)
 	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, request.URL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
-	httpRequest.Header.Set(upstream.HeaderApiKey, request.APIKey)
-	httpRequest.Header.Set(upstream.HeaderTimestamp, fmt.Sprintf("%d", request.Payload.Timestamp))
-	httpRequest.Header.Set(upstream.HeaderSignature, signature)
+	httpRequest.Header.Set(protocol.HeaderAPIKey, request.APIKey)
+	httpRequest.Header.Set(protocol.HeaderTimestamp, fmt.Sprintf("%d", request.Payload.Timestamp))
+	httpRequest.Header.Set(protocol.HeaderSignature, signature)
 
 	response, err := c.httpClient.Do(httpRequest)
 	if err != nil {

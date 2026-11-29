@@ -1,4 +1,4 @@
-package upstream
+package protocol
 
 import (
 	"testing"

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	downstreamcontract "github.com/Fakaka/internal/modules/downstreamcallback/contract"
-	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/protocol"
 )
 
 func TestClientSendsSignedCallback(t *testing.T) {
@@ -22,17 +22,17 @@ func TestClientSendsSignedCallback(t *testing.T) {
 			t.Errorf("read callback body: %v", err)
 			return
 		}
-		if request.Method != http.MethodPost || request.Header.Get(upstream.HeaderApiKey) != "downstream-key" {
-			t.Errorf("unexpected request: method=%s api_key=%q", request.Method, request.Header.Get(upstream.HeaderApiKey))
+		if request.Method != http.MethodPost || request.Header.Get(protocol.HeaderAPIKey) != "downstream-key" {
+			t.Errorf("unexpected request: method=%s api_key=%q", request.Method, request.Header.Get(protocol.HeaderAPIKey))
 		}
-		timestamp, err := strconv.ParseInt(request.Header.Get(upstream.HeaderTimestamp), 10, 64)
+		timestamp, err := strconv.ParseInt(request.Header.Get(protocol.HeaderTimestamp), 10, 64)
 		if err != nil {
 			t.Errorf("parse timestamp: %v", err)
 			return
 		}
-		wantSignature := upstream.Sign(secret, http.MethodPost, signaturePath, timestamp, body)
-		if request.Header.Get(upstream.HeaderSignature) != wantSignature {
-			t.Errorf("signature mismatch: got=%q want=%q", request.Header.Get(upstream.HeaderSignature), wantSignature)
+		wantSignature := protocol.Sign(secret, http.MethodPost, signaturePath, timestamp, body)
+		if request.Header.Get(protocol.HeaderSignature) != wantSignature {
+			t.Errorf("signature mismatch: got=%q want=%q", request.Header.Get(protocol.HeaderSignature), wantSignature)
 		}
 		var payload downstreamcontract.CallbackPayload
 		if err := json.Unmarshal(body, &payload); err != nil || payload.Event != "order.fulfilled" {
