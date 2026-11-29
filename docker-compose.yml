@@ -1,0 +1,138 @@
+# ============================================================
+# Fakaka 全书编排（唯一入口）
+#
+# 三块运行时，一个 compose 文件管到底：
+#   server  —— 商城主站，Go 单体，两个 SPA 已 go:embed 进二进制
+#   redis   —— 限流 / asynq 队列
+#   autopay —— 执行端（fakaka-autopay），Node + Playwright + hCaptcha
+#
+# 两边都用 SQLite，但各存各的卷：主站 fakaka_db，执行端 autopay_data。
+# 同一个文件管理、同一套命令启停，不需要额外的数据库容器。
+#
+# 常用命令（等价于 make 里的目标）：
+#   docker compose build            构建全部镜像
+#   docker compose up -d            启动 / 增量更新
+#   docker compose ps               查看状态
+#   docker compose logs -f autopay  跟踪单个服务日志
+#   docker compose up -d --build server   只重建主站
+#
+# 首次使用前：cp .env.example .env，按需填写执行端凭据。
+# ============================================================
+name: fakaka
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  # ------------------------------------------------------------
+  # Redis：主站限流与 asynq 队列。不落盘，重启即清空（队列任务本就允许丢）。
+  # 容器名固定为 fakaka-redis —— config.yml 里 redis.host 写的就是这个名字。
+  # ------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: fakaka-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      fakaka:
+        aliases:
+          - fakaka-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    logging: *default-logging
+
+  # ------------------------------------------------------------
+  # 主站：单二进制 + 内嵌 admin/user 两个 SPA，对外只暴露一个端口。
+  # config.yml 以只读方式挂进去，改配置后 restart 即可生效，无需重建镜像。
+  # ------------------------------------------------------------
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-v1.0.0}
+    image: fakaka/server:${APP_VERSION:-v1.0.0}
+    container_name: fakaka
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # 卡池主密钥：32 字节 hex 或 base64。留空则回退到 ./cards.json.key 文件，
+      # 两者都没有时后台卡库的写入与解密会直接失败。
+      PAYLINK_CARD_KEY: ${PAYLINK_CARD_KEY:-}
+    volumes:
+      - ./config.yml:/app/config.yml:ro
+      - fakaka_db:/app/db
+      - fakaka_uploads:/app/uploads
+      - fakaka_logs:/app/logs
+    networks: [fakaka]
+    logging: *default-logging
+
+  # ------------------------------------------------------------
+  # 执行端：浏览器自动化跑 ChatGPT 开通流程。
+  # 代码全在镜像里（不挂源码），只挂需要跨重建保留的数据目录。
+  # shm 要给够 —— Chromium 在默认 64MB 下会直接崩。
+  # ------------------------------------------------------------
+  autopay:
+    build:
+      context: ./fakaka-autopay
+      dockerfile: Dockerfile
+    image: fakaka/autopay:${AUTOPAY_VERSION:-latest}
+    # headless 会被 Cloudflare 挡成 "Just a moment..."，用 Xvfb 跑 headful
+    entrypoint: ["/bin/sh", "-c", "rm -f /tmp/.X99-lock /tmp/.X11-unix/X99; Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac >/tmp/xvfb.log 2>&1 & export DISPLAY=:99 XAUTHORITY=; sleep 2; exec node server.js"]
+    container_name: fakaka-autopay
+    restart: unless-stopped
+    ports:
+      - "${AUTOPAY_PORT:-3100}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # 与主站共用同一个 SQLite 文件（fakaka_db 卷里的 fakaka.db），
+      # 表名不冲突：主站是业务表，执行端是 app_config / card_assets 等。
+      PORT: "3000"
+      TZ: ${TZ:-Asia/Shanghai}
+      AUTOPAY_DB_PATH: /app/db/fakaka.db
+      HEADFUL: "1"
+      HCAPTCHA_CONFIG_FILE: /app/data/hcaptcha-config.json
+    volumes:
+      - fakaka_db:/app/db
+      - autopay_data:/app/data
+      - autopay_product_files:/app/product_files
+      - autopay_screenshots:/app/debug_screenshots
+    shm_size: "2gb"
+    networks: [fakaka]
+    logging: *default-logging
+
+# 卷名全部显式固定，避免 compose 项目名前缀（fakaka_xxx）导致已有数据"消失"。
+volumes:
+  fakaka_db:
+    name: fakaka_db
+  fakaka_uploads:
+    name: fakaka_uploads
+  fakaka_logs:
+    name: fakaka_logs
+  autopay_data:
+    name: fakaka_autopay_data
+  autopay_product_files:
+    name: fakaka_autopay_product_files
+  autopay_screenshots:
+    name: fakaka_autopay_screenshots
+
+# 网络复用已有的 fakaka-net（手工创建，不带 compose 标签，故声明为 external）。
+# 新机器上先 docker network create fakaka-net，make 目标会自动处理这一步。
+networks:
+  fakaka:
+    name: fakaka-net
+    external: true

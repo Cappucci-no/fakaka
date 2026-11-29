@@ -21,3 +21,6 @@ internal/web/dist/
 
 # 独立仓库：执行端（fakaka-autopay），不参与商城镜像构建
 fakaka-autopay/
+
+# 联调残留：含 token 与明文响应，绝不进构建上下文
+.paylink-verify/

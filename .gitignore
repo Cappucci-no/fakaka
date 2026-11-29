@@ -22,3 +22,17 @@ internal/web/dist/
 # Agents 配置
 .agents/
 skills-lock.json
+
+# paylink 卡库：加密卡号与主密钥，禁止入库
+cards.json
+cards.json.key
+cards.plain.json
+
+# pnpm 包管理器缓存（安装在项目内时的 PNPM_HOME）
+.pnpm-home/
+
+# Go 构建缓存（构建时把 GOCACHE 指到项目内产生，体积过 GB）
+.gocache/
+
+# 接口联调残留（含 token、明文响应，禁止入库与入镜像）
+.paylink-verify/

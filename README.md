@@ -206,12 +206,33 @@ cp config.yml.example config.yml
 ./dujiao-next
 ```
 
-Full instructions: https://dujiao-next.com/deploy/
+### Docker Compose (recommended)
 
-Or with Docker:
+One compose file drives the whole book — storefront, Redis, and the
+`fakaka-autopay` executor with its own MySQL:
 
 ```bash
-docker run -d -p 8080:8080 -v $PWD/config.yml:/app/config.yml:ro dujiaonext/dujiao-next:latest
+cp .env.example .env      # review executor credentials (proxy, hCaptcha, admin password)
+docker compose up -d      # or: make up
+```
+
+The `fakaka-autopay` directory is a separate repository; clone it into the project
+root before the first build:
+
+```bash
+git clone https://github.com/Cappucci-no/fakaka-autopay.git fakaka-autopay
+```
+
+To run only the storefront without the executor:
+
+```bash
+docker compose up -d server redis
+```
+
+Or a single container, carrying just the binary:
+
+```bash
+docker run -d -p 8080:8080 -v $PWD/config.yml:/app/config.yml:ro fakaka/server:v1.0.0
 ```
 
 ## Quick Start (Develop)
