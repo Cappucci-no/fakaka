@@ -25,6 +25,10 @@ type Fulfillment struct {
 	Payload      string
 	DeliveryData jsonmap.JSON
 	DeliveredAt  *time.Time
+	// SourceConnectionID 卡密来自哪家供货商；RedeemGuide 是那家的充值指引快照。
+	// 同一个商品可能换过货源，所以必须随交付内容一起落库，不能查商品当前配置。
+	SourceConnectionID uint
+	RedeemGuide        jsonmap.JSON
 }
 
 type CreateOrderRequest struct {

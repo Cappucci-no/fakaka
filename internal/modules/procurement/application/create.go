@@ -3,6 +3,7 @@ package application
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Fakaka/internal/constants"
@@ -66,23 +67,25 @@ func (s *Service) createProcurementForSingleOrder(order *procurementdomain.Local
 	}
 	item := order.Items[0]
 
-	// 查找商品映射
-	connectionID, found, err := s.mappingRepo.FindConnectionID(item.ProductID)
+	// 选一条能供货的货源：同一商品可能挂多家供货商
+	sources, err := s.mappingRepo.ListSources(item.ProductID)
 	if err != nil {
-		return fmt.Errorf("lookup product mapping: %w", err)
+		return fmt.Errorf("list product sources: %w", err)
 	}
-	if !found {
-		return fmt.Errorf("no product mapping for product %d", item.ProductID)
+	source := selectSource(sources, item.SKUID, item.Quantity)
+	if source == nil {
+		return fmt.Errorf("no available source for product %d", item.ProductID)
 	}
 
 	procOrder := &procurementdomain.Order{
-		ConnectionID:    connectionID,
-		LocalOrderID:    order.ID,
-		LocalOrderNo:    order.OrderNo,
-		Status:          "pending",
-		LocalSellAmount: order.TotalAmount,
-		Currency:        order.Currency,
-		TraceID:         uuid.NewString(),
+		ConnectionID:     source.ConnectionID,
+		ProductMappingID: source.MappingID,
+		LocalOrderID:     order.ID,
+		LocalOrderNo:     order.OrderNo,
+		Status:           "pending",
+		LocalSellAmount:  order.TotalAmount,
+		Currency:         order.Currency,
+		TraceID:          uuid.NewString(),
 	}
 
 	if err := s.procRepo.Create(procOrder); err != nil {
@@ -92,7 +95,8 @@ func (s *Service) createProcurementForSingleOrder(order *procurementdomain.Local
 	logger.Infow("procurement_order_created",
 		"procurement_order_id", procOrder.ID,
 		"local_order_id", order.ID,
-		"connection_id", connectionID,
+		"connection_id", procOrder.ConnectionID,
+		"product_mapping_id", procOrder.ProductMappingID,
 	)
 
 	// 入队提交任务
@@ -116,4 +120,39 @@ func (s *Service) hasUpstreamItems(order *procurementdomain.LocalOrder) bool {
 		}
 	}
 	return false
+}
+
+// selectSource 挑选一条能立即供货的货源：优先级高者优先，同优先级取成本低的。
+//
+// 这里只看「缓存的上游库存」做粗筛，真正的库存以下单时上游的返回为准；
+// 因此宁可选中一条库存刚被买空的货源（下单会得到 stock_insufficient），
+// 也不要因为缓存没刷新就把整个商品判成无货。
+func selectSource(sources []procurementcontract.ProductSource, localSKUID uint, quantity int) *procurementcontract.ProductSource {
+	candidates := make([]procurementcontract.ProductSource, 0, len(sources))
+	for _, source := range sources {
+		if sku, ok := sourceSKU(source, localSKUID); ok && sku.Active && (sku.Stock < 0 || sku.Stock >= quantity) {
+			candidates = append(candidates, source)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if candidates[i].Priority != candidates[j].Priority {
+			return candidates[i].Priority < candidates[j].Priority
+		}
+		left, _ := sourceSKU(candidates[i], localSKUID)
+		right, _ := sourceSKU(candidates[j], localSKUID)
+		return left.Price.LessThan(right.Price.Decimal)
+	})
+	return &candidates[0]
+}
+
+func sourceSKU(source procurementcontract.ProductSource, localSKUID uint) (procurementcontract.SourceSKU, bool) {
+	for _, sku := range source.SKUs {
+		if sku.LocalSKUID == localSKUID {
+			return sku, true
+		}
+	}
+	return procurementcontract.SourceSKU{}, false
 }

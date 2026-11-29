@@ -1,6 +1,7 @@
 package siteconnection_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -213,4 +214,100 @@ func (r *siteConnectionRepoStub) ListActive() ([]siteconnectiondomain.Connection
 		return nil, nil
 	}
 	return []siteconnectiondomain.Connection{*r.conn}, nil
+}
+
+// 协议名写错时应在写入前拒绝，而不是等到「测试连接」才发现适配器建不出来。
+func TestSiteConnectionServiceCreateRejectsUnknownProtocol(t *testing.T) {
+	svc := siteconnectionapp.NewService(&siteConnectionRepoStub{}, "test-secret-key", t.TempDir())
+
+	_, err := svc.Create(siteconnectionapp.CreateInput{
+		Name:      "typo",
+		BaseURL:   "https://upstream.example.com",
+		ApiKey:    "key",
+		ApiSecret: "secret",
+		Protocol:  "kfk-shop",
+	})
+	if err == nil {
+		t.Fatal("expected unknown protocol to be rejected")
+	}
+	if !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+		t.Fatalf("expected ErrInvalid, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "kfk-shop") {
+		t.Fatalf("error should name the offending protocol: %v", err)
+	}
+}
+
+// 工作台的后台地址是运营手填的，必须挡住写错的协议；空格要归一化，否则前端比对与打开都会失败。
+func TestSiteConnectionServiceCreateNormalizesConsoleURL(t *testing.T) {
+	repo := &siteConnectionRepoStub{}
+	svc := siteconnectionapp.NewService(repo, "test-secret-key", t.TempDir())
+
+	conn, err := svc.Create(siteconnectionapp.CreateInput{
+		Name:       "up",
+		BaseURL:    "https://up.example.com",
+		ApiKey:     "key",
+		ApiSecret:  "secret",
+		Protocol:   "dujiao-next",
+		ConsoleURL: "  https://up.example.com/admin  ",
+	})
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	if conn.ConsoleURL != "https://up.example.com/admin" {
+		t.Fatalf("expected trimmed console url, got %q", conn.ConsoleURL)
+	}
+
+	badRepo := &siteConnectionRepoStub{}
+	badSvc := siteconnectionapp.NewService(badRepo, "test-secret-key", t.TempDir())
+	if _, err := badSvc.Create(siteconnectionapp.CreateInput{
+		Name:       "bad",
+		BaseURL:    "https://up.example.com",
+		ApiKey:     "key",
+		ApiSecret:  "secret",
+		Protocol:   "dujiao-next",
+		ConsoleURL: "ftp://up.example.com",
+	}); !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+		t.Fatalf("expected invalid console url error, got %v", err)
+	}
+	if badRepo.conn != nil {
+		t.Fatalf("invalid console url must not create connection")
+	}
+}
+
+// 更新语义：传值覆盖、不传保持不变、传空字符串清空 —— 否则配错的后台地址永远删不掉。
+func TestSiteConnectionServiceUpdateConsoleURLPatchSemantics(t *testing.T) {
+	repo := &siteConnectionRepoStub{conn: newReapplyTestConn()}
+	svc := siteconnectionapp.NewService(repo, "test-secret-key", t.TempDir())
+
+	consoleURL := "https://up.example.com/admin"
+	conn, err := svc.Update(7, siteconnectionapp.UpdateInput{ConsoleURL: &consoleURL})
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if conn.ConsoleURL != consoleURL {
+		t.Fatalf("expected console url %q, got %q", consoleURL, conn.ConsoleURL)
+	}
+
+	conn, err = svc.Update(7, siteconnectionapp.UpdateInput{Name: "renamed"})
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if conn.ConsoleURL != consoleURL {
+		t.Fatalf("omitting the field must keep console url, got %q", conn.ConsoleURL)
+	}
+
+	empty := ""
+	conn, err = svc.Update(7, siteconnectionapp.UpdateInput{ConsoleURL: &empty})
+	if err != nil {
+		t.Fatalf("update failed: %v", err)
+	}
+	if conn.ConsoleURL != "" {
+		t.Fatalf("empty string must clear console url, got %q", conn.ConsoleURL)
+	}
+
+	invalid := "up.example.com/admin"
+	if _, err := svc.Update(7, siteconnectionapp.UpdateInput{ConsoleURL: &invalid}); !errors.Is(err, siteconnectioncontract.ErrInvalid) {
+		t.Fatalf("expected invalid console url error, got %v", err)
+	}
 }

@@ -420,47 +420,64 @@ func (s *Service) EnsureUpstreamStockForOrder(localSKUID uint, requiredQty int) 
 		}
 	}
 
-	skuMapping, err := s.skuMappings.GetByLocalSKUID(localSKUID)
+	skuMappings, err := s.skuMappings.ListByLocalSKUID(localSKUID)
 	if err != nil {
 		// 查库失败不阻断下单
 		logger.Warnw("preorder_stock_check_sku_mapping_lookup_failed", "local_sku_id", localSKUID, "error", err)
 		return nil
 	}
-	if skuMapping == nil {
+	if len(skuMappings) == 0 {
 		// 没有上游映射 = 非上游商品
 		return nil
 	}
-	if skuMapping.UpstreamStock < 0 {
-		// 无限库存
-		return nil
-	}
-	if skuMapping.UpstreamStock >= requiredQty {
+	// 多货源：任一货源库存够就能卖
+	if hasEnoughUpstreamStock(skuMappings, requiredQty) {
 		return nil
 	}
 
-	// 缓存库存不足 → 实时同步上游商品
-	if syncErr := s.SyncProduct(skuMapping.ProductMappingID); syncErr != nil {
-		// 上游抖动：fail-open，记录但不阻断下单
-		logger.Warnw("preorder_stock_check_realtime_sync_failed",
-			"local_sku_id", localSKUID,
-			"product_mapping_id", skuMapping.ProductMappingID,
-			"required_qty", requiredQty,
-			"cached_stock", skuMapping.UpstreamStock,
-			"error", syncErr,
-		)
-		return nil
+	// 缓存都不足 → 逐条货源实时同步（同一映射只刷一次）
+	synced := make(map[uint]bool, len(skuMappings))
+	for _, skuMapping := range skuMappings {
+		if synced[skuMapping.ProductMappingID] {
+			continue
+		}
+		synced[skuMapping.ProductMappingID] = true
+		if syncErr := s.SyncProduct(skuMapping.ProductMappingID); syncErr != nil {
+			// 上游抖动：fail-open，记录但不阻断下单
+			logger.Warnw("preorder_stock_check_realtime_sync_failed",
+				"local_sku_id", localSKUID,
+				"product_mapping_id", skuMapping.ProductMappingID,
+				"required_qty", requiredQty,
+				"cached_stock", skuMapping.UpstreamStock,
+				"error", syncErr,
+			)
+			return nil
+		}
 	}
 
 	// 重新读取最新缓存
-	refreshed, err := s.skuMappings.GetByLocalSKUID(localSKUID)
-	if err != nil || refreshed == nil {
+	refreshed, err := s.skuMappings.ListByLocalSKUID(localSKUID)
+	if err != nil || len(refreshed) == 0 {
 		logger.Warnw("preorder_stock_check_refresh_failed", "local_sku_id", localSKUID, "error", err)
 		return nil
 	}
-	if refreshed.UpstreamStock < 0 || refreshed.UpstreamStock >= requiredQty {
+	if hasEnoughUpstreamStock(refreshed, requiredQty) {
 		return nil
 	}
 	return mappingcontract.ErrUpstreamStockInsufficient
+}
+
+// hasEnoughUpstreamStock 判断多货源里是否有任意一条能覆盖所需数量（-1 表示无限）。
+func hasEnoughUpstreamStock(skuMappings []mappingdomain.SKUMapping, requiredQty int) bool {
+	for _, skuMapping := range skuMappings {
+		if !skuMapping.UpstreamIsActive {
+			continue
+		}
+		if skuMapping.UpstreamStock < 0 || skuMapping.UpstreamStock >= requiredQty {
+			return true
+		}
+	}
+	return false
 }
 
 // fullSyncIntervalFloor 强制全量同步的下限：任何情况下两次全量间隔至少 24h，

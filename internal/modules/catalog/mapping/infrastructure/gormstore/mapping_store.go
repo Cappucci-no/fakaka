@@ -48,13 +48,23 @@ func (r *MappingStore) GetByID(id uint) (*mappingdomain.Mapping, error) {
 
 func (r *MappingStore) GetByLocalProductID(productID uint) (*mappingdomain.Mapping, error) {
 	var m mappingdomain.Mapping
-	if err := r.db.Where("deleted_at IS NULL AND local_product_id = ?", productID).First(&m).Error; err != nil {
+	if err := r.db.Where("deleted_at IS NULL AND local_product_id = ?", productID).
+		Order("priority ASC, id ASC").First(&m).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
 		return nil, err
 	}
 	return &m, nil
+}
+
+func (r *MappingStore) ListActiveByLocalProductID(productID uint) ([]mappingdomain.Mapping, error) {
+	var mappings []mappingdomain.Mapping
+	if err := r.db.Where("deleted_at IS NULL AND local_product_id = ? AND is_active = ?", productID, true).
+		Order("priority ASC, id ASC").Find(&mappings).Error; err != nil {
+		return nil, err
+	}
+	return mappings, nil
 }
 
 func (r *MappingStore) GetByConnectionAndUpstreamID(connectionID, upstreamProductID uint) (*mappingdomain.Mapping, error) {
@@ -110,6 +120,9 @@ func (r *MappingStore) List(filter mappingcontract.ListFilter) ([]mappingdomain.
 	if filter.ConnectionID > 0 {
 		q = q.Where("connection_id = ?", filter.ConnectionID)
 	}
+	if filter.LocalProductID > 0 {
+		q = q.Where("local_product_id = ?", filter.LocalProductID)
+	}
 	if filter.UpstreamStatus != "" {
 		q = q.Where("upstream_status = ?", filter.UpstreamStatus)
 	}
@@ -135,7 +148,7 @@ func (r *MappingStore) List(filter mappingcontract.ListFilter) ([]mappingdomain.
 		Preload("Connection", "deleted_at IS NULL").
 		Preload("Product", "deleted_at IS NULL").
 		Preload("Product.SKUs", "deleted_at IS NULL").
-		Order("created_at DESC")
+		Order("local_product_id ASC, priority ASC, created_at DESC")
 	if filter.Page > 0 && filter.PageSize > 0 {
 		q = q.Offset((filter.Page - 1) * filter.PageSize).Limit(filter.PageSize)
 	}
@@ -168,7 +181,8 @@ func (r *MappingStore) ListByLocalProductIDs(productIDs []uint) ([]mappingdomain
 		return nil, nil
 	}
 	var mappings []mappingdomain.Mapping
-	if err := r.db.Where("deleted_at IS NULL AND local_product_id IN ?", productIDs).Find(&mappings).Error; err != nil {
+	if err := r.db.Where("deleted_at IS NULL AND local_product_id IN ?", productIDs).
+		Order("local_product_id ASC, priority ASC, id ASC").Find(&mappings).Error; err != nil {
 		return nil, err
 	}
 	return mappings, nil

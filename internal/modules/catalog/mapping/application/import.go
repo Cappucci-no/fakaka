@@ -381,21 +381,30 @@ func createSKUMappings(
 	if skuMappings == nil {
 		return nil
 	}
+	for _, skuMapping := range buildSKUMappings(mappingID, localSKUs, upstreamSKUs) {
+		if err := skuMappings.Create(skuMapping); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// buildSKUMappings 按 SKUCode 匹配本地与上游 SKU；双方都只有一个 SKU 时直接配对。
+func buildSKUMappings(mappingID uint, localSKUs []productdomain.ProductSKU, upstreamSKUs []upstream.UpstreamSKU) []*mappingdomain.SKUMapping {
 	if len(localSKUs) == 0 || len(upstreamSKUs) == 0 {
 		return nil
 	}
 
-	// 按 SKUCode 匹配
 	upstreamByCode := make(map[string]upstream.UpstreamSKU, len(upstreamSKUs))
 	for _, us := range upstreamSKUs {
 		upstreamByCode[strings.ToLower(strings.TrimSpace(us.SKUCode))] = us
 	}
 
+	result := make([]*mappingdomain.SKUMapping, 0, len(localSKUs))
 	for _, localSKU := range localSKUs {
 		code := strings.ToLower(strings.TrimSpace(localSKU.SKUCode))
 		upSKU, ok := upstreamByCode[code]
 		if !ok {
-			// 如果只有一个 SKU（DEFAULT），匹配第一个上游 SKU
 			if len(localSKUs) == 1 && len(upstreamSKUs) == 1 {
 				upSKU = upstreamSKUs[0]
 			} else {
@@ -405,7 +414,7 @@ func createSKUMappings(
 
 		upPrice, _ := decimal.NewFromString(upSKU.PriceAmount)
 		now := time.Now()
-		skuMapping := &mappingdomain.SKUMapping{
+		result = append(result, &mappingdomain.SKUMapping{
 			ProductMappingID: mappingID,
 			LocalSKUID:       localSKU.ID,
 			UpstreamSKUID:    upSKU.ID,
@@ -413,13 +422,9 @@ func createSKUMappings(
 			UpstreamIsActive: upSKU.IsActive,
 			UpstreamStock:    upSKU.StockQuantity,
 			StockSyncedAt:    &now,
-		}
-		if err := skuMappings.Create(skuMapping); err != nil {
-			return err
-		}
+		})
 	}
-
-	return nil
+	return result
 }
 
 type upstreamWholesaleSKURef struct {

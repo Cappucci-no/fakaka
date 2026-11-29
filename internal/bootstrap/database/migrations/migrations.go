@@ -12,6 +12,7 @@ import (
 	externalidentitydomain "github.com/Fakaka/internal/modules/identity/externalidentity/domain"
 
 	categorydomain "github.com/Fakaka/internal/modules/catalog/category/domain"
+	mappingdomain "github.com/Fakaka/internal/modules/catalog/mapping/domain"
 	productdomain "github.com/Fakaka/internal/modules/catalog/product/domain"
 	orderdomain "github.com/Fakaka/internal/modules/order/domain"
 	paymentdomain "github.com/Fakaka/internal/modules/payment/domain"
@@ -952,4 +953,57 @@ func ensureCategoryParentMigration() error {
 		},
 	}
 	return gormdb.DB.Save(&doneMarker).Error
+}
+
+const procurementSourceMigrationKey = "migration/procurement_source_v1"
+
+// ensureProductSourceMigration 让一个本地商品可以挂多家货源，并补齐历史采购单的货源 ID。
+func ensureProductSourceMigration() error {
+	if gormdb.DB == nil {
+		return errors.New("database is not initialized")
+	}
+
+	// 历史唯一索引只允许一商品一货源，必须先删再按模型定义重建为普通索引。
+	migrator := gormdb.DB.Migrator()
+	const localProductIndex = "idx_product_mappings_local_product_id"
+	if migrator.HasIndex(&mappingdomain.Mapping{}, localProductIndex) {
+		if err := migrator.DropIndex(&mappingdomain.Mapping{}, localProductIndex); err != nil {
+			return err
+		}
+	}
+	if err := migrator.CreateIndex(&mappingdomain.Mapping{}, localProductIndex); err != nil {
+		return err
+	}
+
+	var marker settingsstore.SettingRecord
+	if err := gormdb.DB.First(&marker, "key = ?", procurementSourceMigrationKey).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+	} else if migrationDone(marker.ValueJSON) {
+		return nil
+	}
+
+	return gormdb.DB.Transaction(func(tx *gorm.DB) error {
+		// 历史采购单只有连接 ID：按「同连接 + 该订单的商品」回填唯一一条货源。
+		if err := tx.Exec(`UPDATE procurement_orders SET product_mapping_id = COALESCE((
+			SELECT pm.id FROM product_mappings pm
+			JOIN order_items oi ON oi.product_id = pm.local_product_id AND oi.deleted_at IS NULL
+			WHERE oi.order_id = procurement_orders.local_order_id
+			  AND pm.connection_id = procurement_orders.connection_id
+			  AND pm.deleted_at IS NULL
+			LIMIT 1), 0)
+			WHERE product_mapping_id = 0 AND deleted_at IS NULL`).Error; err != nil {
+			return err
+		}
+
+		marker := settingsstore.SettingRecord{
+			Key: procurementSourceMigrationKey,
+			ValueJSON: jsonmap.JSON{
+				"done":        true,
+				"migrated_at": time.Now().UTC().Format(time.RFC3339),
+			},
+		}
+		return tx.Save(&marker).Error
+	})
 }

@@ -27,7 +27,9 @@ import (
 	mappinghttp "github.com/Fakaka/internal/modules/catalog/mapping/transport/http"
 	productgormstore "github.com/Fakaka/internal/modules/catalog/product/store/gormstore"
 	"github.com/Fakaka/internal/shared/jsonmap"
+	"github.com/Fakaka/internal/shared/money"
 	"github.com/Fakaka/internal/upstream"
+	"github.com/Fakaka/internal/upstream/registry"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/shopspring/decimal"
@@ -112,7 +114,7 @@ func setupAdminHandlerTest(t *testing.T, upstreamHandler http.HandlerFunc) (*map
 		t.Fatalf("create connection failed: %v", err)
 	}
 
-	adapter, err := upstream.NewAdapter(&conn, t.TempDir())
+	adapter, err := registry.NewAdapter(&conn, t.TempDir())
 	if err != nil {
 		t.Fatalf("create upstream adapter failed: %v", err)
 	}
@@ -509,5 +511,108 @@ func TestBatchImportUsesCategoryMarkupWithParentInheritance(t *testing.T) {
 	}
 	if mapping.UpstreamCategoryID != 10 {
 		t.Fatalf("expected mapping upstream category 10, got %d", mapping.UpstreamCategoryID)
+	}
+}
+
+// 多货源：GET /products/:id/sources 一次返回全部货源与 SKU 明细；
+// 解绑其中一条不能把商品判成"没有货源"，只有最后一条解绑才回退自营并下架。
+func TestProductSourcesListAndDetachKeepsProductMapped(t *testing.T) {
+	h, db, connID, cleanup := setupAdminHandlerTest(t, func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	defer cleanup()
+
+	product := productdomain.Product{
+		Slug:            "multi-source-product",
+		TitleJSON:       jsonmap.JSON{"zh-CN": "多货源商品"},
+		PriceAmount:     money.FromDecimal(decimal.NewFromInt(99)),
+		FulfillmentType: constants.FulfillmentTypeUpstream,
+		IsMapped:        true,
+		IsActive:        true,
+	}
+	if err := db.Create(&product).Error; err != nil {
+		t.Fatalf("create product failed: %v", err)
+	}
+	sku := productdomain.ProductSKU{ProductID: product.ID, SKUCode: "DEFAULT", PriceAmount: money.FromDecimal(decimal.NewFromInt(99)), IsActive: true}
+	if err := db.Create(&sku).Error; err != nil {
+		t.Fatalf("create sku failed: %v", err)
+	}
+
+	first := mappingdomain.Mapping{ConnectionID: connID, LocalProductID: product.ID, UpstreamProductID: 101, Priority: 10, IsActive: true}
+	second := mappingdomain.Mapping{ConnectionID: connID, LocalProductID: product.ID, UpstreamProductID: 202, Priority: 20, IsActive: true}
+	for _, m := range []*mappingdomain.Mapping{&first, &second} {
+		if err := db.Create(m).Error; err != nil {
+			t.Fatalf("create mapping failed: %v", err)
+		}
+		if err := db.Create(&mappingdomain.SKUMapping{
+			ProductMappingID: m.ID,
+			LocalSKUID:       sku.ID,
+			UpstreamSKUID:    m.UpstreamProductID,
+			UpstreamPrice:    money.FromDecimal(decimal.NewFromInt(40)),
+			UpstreamStock:    5,
+			UpstreamIsActive: true,
+		}).Error; err != nil {
+			t.Fatalf("create sku mapping failed: %v", err)
+		}
+	}
+
+	listRec := httptest.NewRecorder()
+	listCtx, _ := gin.CreateTestContext(listRec)
+	listCtx.Request = httptest.NewRequest(http.MethodGet, "/api/v1/admin/products/1/sources", nil)
+	listCtx.Params = gin.Params{{Key: "id", Value: fmt.Sprint(product.ID)}}
+	h.GetProductSources(listCtx)
+
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%s", listRec.Code, listRec.Body.String())
+	}
+	var payload struct {
+		Data []struct {
+			ID          uint `json:"id"`
+			Priority    int  `json:"priority"`
+			SKUMappings []struct {
+				LocalSKUID uint `json:"local_sku_id"`
+			} `json:"sku_mappings"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode sources failed: %v", err)
+	}
+	if len(payload.Data) != 2 {
+		t.Fatalf("expected 2 sources, got %d body=%s", len(payload.Data), listRec.Body.String())
+	}
+	if payload.Data[0].ID != first.ID || payload.Data[1].ID != second.ID {
+		t.Fatalf("expected sources ordered by priority, got %+v", payload.Data)
+	}
+	if len(payload.Data[0].SKUMappings) != 1 || payload.Data[0].SKUMappings[0].LocalSKUID != sku.ID {
+		t.Fatalf("expected sku mapping attached to first source, got %+v", payload.Data[0].SKUMappings)
+	}
+
+	detach := func(mappingID uint) {
+		rec := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(rec)
+		ctx.Request = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/product-mappings/1", nil)
+		ctx.Params = gin.Params{{Key: "id", Value: fmt.Sprint(mappingID)}}
+		h.DeleteProductMapping(ctx)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("detach %d failed: %d body=%s", mappingID, rec.Code, rec.Body.String())
+		}
+	}
+
+	detach(first.ID)
+	var stillMapped productdomain.Product
+	if err := db.First(&stillMapped, product.ID).Error; err != nil {
+		t.Fatalf("reload product failed: %v", err)
+	}
+	if !stillMapped.IsMapped || stillMapped.FulfillmentType != constants.FulfillmentTypeUpstream {
+		t.Fatalf("detaching one of two sources must keep product mapped, got %+v", stillMapped)
+	}
+
+	detach(second.ID)
+	var reverted productdomain.Product
+	if err := db.First(&reverted, product.ID).Error; err != nil {
+		t.Fatalf("reload product failed: %v", err)
+	}
+	if reverted.IsMapped || reverted.FulfillmentType != constants.FulfillmentTypeManual || reverted.IsActive {
+		t.Fatalf("detaching the last source must revert product to self-fulfilled and deactivate it, got %+v", reverted)
 	}
 }

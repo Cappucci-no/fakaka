@@ -15,12 +15,14 @@ const (
 	UpstreamStatusDeleted  = "deleted"  // 上游已删除（软删），不再存在
 )
 
-// Mapping 表示一个本地商品与上游商品之间的映射。
+// Mapping 表示一条货源：某个本地商品从某个上游商品进货。
+// 同一本地商品可以有多条 Mapping（多货源），采购时按 Priority 挑选。
 type Mapping struct {
 	ID                      uint       `gorm:"primarykey" json:"id"`
 	ConnectionID            uint       `gorm:"index;not null" json:"connection_id"`
-	LocalProductID          uint       `gorm:"uniqueIndex;not null" json:"local_product_id"`
+	LocalProductID          uint       `gorm:"index;not null" json:"local_product_id"`
 	UpstreamProductID       uint       `gorm:"not null" json:"upstream_product_id"`
+	Priority                int        `gorm:"not null;default:100" json:"priority"`                                        // 货源优先级，数字越小越优先
 	UpstreamCategoryID      uint       `gorm:"not null;default:0" json:"upstream_category_id"`                              // 上游分类 ID，用于按分类加价；0 表示未知或上游未分类
 	UpstreamFulfillmentType string     `gorm:"type:varchar(20);not null;default:'manual'" json:"upstream_fulfillment_type"` // 上游原始交付类型（auto/manual）
 	UpstreamStatus          string     `gorm:"type:varchar(16);not null;default:'active';index" json:"upstream_status"`     // 上游商品状态：active/inactive/deleted
@@ -57,4 +59,27 @@ type SKUMapping struct {
 // TableName 指定表名
 func (SKUMapping) TableName() string {
 	return "sku_mappings"
+}
+
+// StockAggregate 是某商品全部货源合并后的可售库存：localSKUID → 数量，-1 表示无限。
+type StockAggregate map[uint]int
+
+// AggregateStock 合并多货源的 SKU 映射：同一本地 SKU 的库存相加，
+// 任一货源无限则结果无限。下架的货源/规格不计入。
+func AggregateStock(skuMappings []SKUMapping) StockAggregate {
+	aggregate := make(StockAggregate, len(skuMappings))
+	for _, mapping := range skuMappings {
+		if !mapping.UpstreamIsActive || mapping.UpstreamStock == 0 {
+			continue
+		}
+		if mapping.UpstreamStock < 0 {
+			aggregate[mapping.LocalSKUID] = -1
+			continue
+		}
+		if aggregate[mapping.LocalSKUID] == -1 {
+			continue
+		}
+		aggregate[mapping.LocalSKUID] += mapping.UpstreamStock
+	}
+	return aggregate
 }

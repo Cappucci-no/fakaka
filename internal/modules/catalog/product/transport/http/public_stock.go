@@ -102,11 +102,11 @@ func (h *PublicHandler) decorateProductStock(product *productdomain.Product, ite
 	item.IsSoldOut = item.StockStatus == constants.ProductStockStatusOutOfStock
 }
 
-// decorateUpstreamStock 根据 SKU 映射的上游库存信息填充商品及 SKU 级库存状态
+// decorateUpstreamStock 按全部货源的上游库存填充商品及 SKU 级库存状态。
+// 同一商品可能挂多家供货商，库存按 SKU 相加，任一货源无限即视为无限。
 func (h *PublicHandler) decorateUpstreamStock(product *productdomain.Product, item *publicProductView) {
-	// 通过本地商品 ID 查找 product mapping
-	mapping, err := h.mappings.GetByLocalProductID(product.ID)
-	if err != nil || mapping == nil {
+	mappings, err := h.mappings.ListActiveByLocalProductID(product.ID)
+	if err != nil || len(mappings) == 0 {
 		// 没有映射记录，降级为显示有库存（避免误售罄）
 		item.Product.FulfillmentType = constants.FulfillmentTypeManual
 		item.StockStatus = constants.ProductStockStatusInStock
@@ -114,65 +114,56 @@ func (h *PublicHandler) decorateUpstreamStock(product *productdomain.Product, it
 		return
 	}
 
-	// 根据上游原始交付类型设置展示类型：auto 还是 manual
-	displayType := mapping.UpstreamFulfillmentType
+	// 展示类型跟随最优先的货源
+	displayType := mappings[0].UpstreamFulfillmentType
 	if displayType != constants.FulfillmentTypeAuto {
 		displayType = constants.FulfillmentTypeManual
 	}
 	item.Product.FulfillmentType = displayType
 
-	// 获取该映射下的所有 SKU 映射
-	skuMappings, err := h.skuMappings.ListByProductMapping(mapping.ID)
-	if err != nil || len(skuMappings) == 0 {
-		item.StockStatus = constants.ProductStockStatusInStock
-		item.IsSoldOut = false
-		return
+	var allSKUMappings []mappingdomain.SKUMapping
+	for _, mapping := range mappings {
+		skuMappings, err := h.skuMappings.ListByProductMapping(mapping.ID)
+		if err != nil {
+			continue
+		}
+		allSKUMappings = append(allSKUMappings, skuMappings...)
 	}
+	aggregate := mappingdomain.AggregateStock(allSKUMappings)
 
-	// 按本地 SKU ID 索引映射
-	skuMappingByLocal := make(map[uint]*mappingdomain.SKUMapping, len(skuMappings))
-	for i := range skuMappings {
-		skuMappingByLocal[skuMappings[i].LocalSKUID] = &skuMappings[i]
-	}
-
-	// 填充每个 SKU 的上游库存，同时汇总商品级状态
 	hasUnlimited := false
 	totalStock := 0
-	hasActiveMapping := false
+	hasStock := false
 
 	for i := range item.Product.SKUs {
 		sku := &item.Product.SKUs[i]
-		sm, ok := skuMappingByLocal[sku.ID]
-		if !ok || !sm.UpstreamIsActive {
+		stock, ok := aggregate[sku.ID]
+		if !ok {
 			sku.UpstreamStock = 0
 			continue
 		}
-		hasActiveMapping = true
-		sku.UpstreamStock = sm.UpstreamStock
+		hasStock = true
+		sku.UpstreamStock = stock
 
 		// 根据展示类型填充对应的库存字段，让前端详情页的库存判断逻辑正确工作
-		if displayType == constants.FulfillmentTypeAuto {
-			if sm.UpstreamStock == -1 {
+		if stock < 0 {
+			hasUnlimited = true
+			if displayType == constants.FulfillmentTypeAuto {
 				sku.AutoStockAvailable = -1 // 前端对 auto 类型 -1 不做特殊处理，但总量为负时不限购
 			} else {
-				sku.AutoStockAvailable = int64(sm.UpstreamStock)
-			}
-		} else {
-			if sm.UpstreamStock == -1 {
 				sku.ManualStockTotal = constants.ManualStockUnlimited
-			} else {
-				sku.ManualStockTotal = sm.UpstreamStock
 			}
+			continue
 		}
-
-		if sm.UpstreamStock == -1 {
-			hasUnlimited = true
+		totalStock += stock
+		if displayType == constants.FulfillmentTypeAuto {
+			sku.AutoStockAvailable = int64(stock)
 		} else {
-			totalStock += sm.UpstreamStock
+			sku.ManualStockTotal = stock
 		}
 	}
 
-	if !hasActiveMapping {
+	if !hasStock {
 		item.StockStatus = constants.ProductStockStatusOutOfStock
 		item.IsSoldOut = true
 		return

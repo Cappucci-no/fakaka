@@ -61,14 +61,14 @@ func (s *Service) SubmitToUpstream(procurementOrderID uint) error {
 	}
 	item := localOrder.Items[0]
 
-	// 查找 SKU 映射
-	upstreamSKUID, found, err := s.skuMapRepo.FindUpstreamSKUID(item.SKUID)
+	// 查找 SKU 映射：必须限定在本次选中的货源下，多货源时不能取到别家的上游 SKU
+	upstreamSKUID, found, err := s.skuMapRepo.FindUpstreamSKUID(procOrder.ProductMappingID, item.SKUID)
 	if err != nil {
 		s.markProcurementError(procOrder, fmt.Sprintf("lookup sku mapping failed: %v", err))
 		return fmt.Errorf("lookup sku mapping: %w", err)
 	}
 	if !found {
-		s.rejectProcurement(procOrder, fmt.Sprintf("no sku mapping for local sku %d", item.SKUID))
+		s.rejectProcurement(procOrder, fmt.Sprintf("no sku mapping for local sku %d under source %d", item.SKUID, procOrder.ProductMappingID))
 		return nil // 永久性错误，不重试
 	}
 
@@ -313,6 +313,10 @@ func isRetryableErrorCode(code string) bool {
 		"forbidden":            true,
 		"duplicate_order":      true,
 		"product_out_of_stock": true,
+		// kfkShop 协议族对同一件事用了不同的错误码，重试不会变好
+		"stock_insufficient": true,
+		"out_of_stock":       true,
+		"product_not_found":  true,
 	}
 	return !nonRetryable[strings.ToLower(strings.TrimSpace(code))]
 }

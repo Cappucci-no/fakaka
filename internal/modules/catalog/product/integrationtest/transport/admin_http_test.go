@@ -653,3 +653,127 @@ func TestUpdateProductAffiliateRateTriState(t *testing.T) {
 		t.Fatalf("expected affiliate rate error message, got %q", errResp.Msg)
 	}
 }
+
+// TestAdminProductDetailReportsUpstreamFactsWithoutRewritingStoredFields 守住读写同源这条边界：
+// 后台详情既要给出买家视角的交付方式与上游库存，又必须保持 fulfillment_type / manual_stock_total
+// 为存储口径 —— 否则编辑弹窗回传一次就把上游库存写成商品的手动库存。
+func TestAdminProductDetailReportsUpstreamFactsWithoutRewritingStoredFields(t *testing.T) {
+	h, db := setupAdminProductHandlerTest(t)
+
+	product := productdomain.Product{
+		Slug:                 "mapped-upstream-facts",
+		TitleJSON:            jsonmap.JSON{"zh-CN": "mapped-upstream-facts"},
+		PriceAmount:          money.FromDecimal(decimal.NewFromInt(20)),
+		FulfillmentType:      constants.FulfillmentTypeUpstream,
+		ManualFormSchemaJSON: jsonmap.JSON{"fields": []interface{}{map[string]interface{}{"key": "account", "type": "text"}}},
+		IsMapped:             true,
+		IsActive:             true,
+	}
+	if err := db.Create(&product).Error; err != nil {
+		t.Fatalf("create product failed: %v", err)
+	}
+	sku := productdomain.ProductSKU{
+		ProductID:   product.ID,
+		SKUCode:     productdomain.DefaultSKUCode,
+		PriceAmount: money.FromDecimal(decimal.NewFromInt(20)),
+		IsActive:    true,
+	}
+	if err := db.Create(&sku).Error; err != nil {
+		t.Fatalf("create sku failed: %v", err)
+	}
+
+	// 优先货源自动交付、库存 7；次要货源已停用，其库存不得计入展示。
+	primary := mappingdomain.Mapping{
+		LocalProductID:          product.ID,
+		UpstreamProductID:       9001,
+		Priority:                10,
+		UpstreamFulfillmentType: constants.FulfillmentTypeAuto,
+		UpstreamStatus:          mappingdomain.UpstreamStatusActive,
+		IsActive:                true,
+	}
+	disabled := mappingdomain.Mapping{
+		LocalProductID:          product.ID,
+		UpstreamProductID:       9002,
+		Priority:                20,
+		UpstreamFulfillmentType: constants.FulfillmentTypeManual,
+		UpstreamStatus:          mappingdomain.UpstreamStatusActive,
+		IsActive:                false,
+	}
+	for _, mapping := range []*mappingdomain.Mapping{&primary, &disabled} {
+		if err := db.Create(mapping).Error; err != nil {
+			t.Fatalf("create mapping failed: %v", err)
+		}
+	}
+	// is_active 带 default:true，GORM 建行时会跳过零值并把默认值回填进结构体，停用必须显式改行。
+	if err := db.Model(&mappingdomain.Mapping{}).Where("id = ?", disabled.ID).Update("is_active", false).Error; err != nil {
+		t.Fatalf("disable mapping failed: %v", err)
+	}
+	for _, item := range []struct {
+		mappingID uint
+		stock     int
+	}{{primary.ID, 7}, {disabled.ID, 100}} {
+		if err := db.Create(&mappingdomain.SKUMapping{
+			ProductMappingID: item.mappingID,
+			LocalSKUID:       sku.ID,
+			UpstreamSKUID:    item.mappingID,
+			UpstreamPrice:    money.FromDecimal(decimal.NewFromInt(12)),
+			UpstreamStock:    item.stock,
+			UpstreamIsActive: true,
+		}).Error; err != nil {
+			t.Fatalf("create sku mapping failed: %v", err)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/admin/products/%d", product.ID), nil)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = req
+	c.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", product.ID)}}
+
+	h.GetAdminProduct(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data struct {
+			FulfillmentType         string       `json:"fulfillment_type"`
+			UpstreamFulfillmentType string       `json:"upstream_fulfillment_type"`
+			UpstreamStock           int          `json:"upstream_stock"`
+			ManualStockTotal        int          `json:"manual_stock_total"`
+			ManualFormSchema        jsonmap.JSON `json:"manual_form_schema"`
+			SKUs                    []struct {
+				UpstreamStock    int `json:"upstream_stock"`
+				ManualStockTotal int `json:"manual_stock_total"`
+			} `json:"skus"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response failed: %v body=%s", err, w.Body.String())
+	}
+
+	if resp.Data.FulfillmentType != constants.FulfillmentTypeUpstream {
+		t.Fatalf("stored fulfillment type must stay upstream, got %q", resp.Data.FulfillmentType)
+	}
+	if resp.Data.UpstreamFulfillmentType != constants.FulfillmentTypeAuto {
+		t.Fatalf("expected upstream fulfillment type auto, got %q", resp.Data.UpstreamFulfillmentType)
+	}
+	if resp.Data.UpstreamStock != 7 {
+		t.Fatalf("expected only active source stock (7), got %d", resp.Data.UpstreamStock)
+	}
+	if resp.Data.ManualStockTotal != 0 {
+		t.Fatalf("manual stock must not be overwritten by upstream stock, got %d", resp.Data.ManualStockTotal)
+	}
+	if fields, ok := resp.Data.ManualFormSchema["fields"].([]interface{}); !ok || len(fields) != 1 {
+		t.Fatalf("upstream form schema must be returned as stored, got %v", resp.Data.ManualFormSchema)
+	}
+	if len(resp.Data.SKUs) != 1 {
+		t.Fatalf("expected 1 sku, got %d", len(resp.Data.SKUs))
+	}
+	if resp.Data.SKUs[0].UpstreamStock != 7 {
+		t.Fatalf("expected sku upstream stock 7, got %d", resp.Data.SKUs[0].UpstreamStock)
+	}
+	if resp.Data.SKUs[0].ManualStockTotal != 0 {
+		t.Fatalf("sku manual stock must stay 0, got %d", resp.Data.SKUs[0].ManualStockTotal)
+	}
+}

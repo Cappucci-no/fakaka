@@ -10,6 +10,7 @@ import (
 	"github.com/Fakaka/internal/constants"
 	"github.com/Fakaka/internal/logger"
 	domaincatalog "github.com/Fakaka/internal/modules/catalog"
+	mappingdomain "github.com/Fakaka/internal/modules/catalog/mapping/domain"
 	memberlevelapp "github.com/Fakaka/internal/modules/memberlevel/application"
 	"github.com/Fakaka/internal/platform/http/ginutil"
 	"github.com/Fakaka/internal/shared/jsonmap"
@@ -216,12 +217,13 @@ func (h *Handler) applyUpstreamStockToProducts(products []productdomain.Product)
 		}
 		for j := range p.SKUs {
 			sku := &p.SKUs[j]
-			mapping, err := h.SKUMappings.GetByLocalSKUID(sku.ID)
-			if err != nil || mapping == nil {
+			mappings, err := h.SKUMappings.ListByLocalSKUID(sku.ID)
+			if err != nil || len(mappings) == 0 {
 				sku.UpstreamStock = 0
 				continue
 			}
-			sku.UpstreamStock = mapping.UpstreamStock
+			// 多货源合并库存：下游看到的可售量是几家之和
+			sku.UpstreamStock = mappingdomain.AggregateStock(mappings)[sku.ID]
 		}
 	}
 }
@@ -245,6 +247,10 @@ func (h *Handler) resolveEffectiveFulfillmentTypes(products []productdomain.Prod
 		return result
 	}
 	for _, m := range mappings {
+		// 映射按优先级排序，先到的那条（最优先货源）决定展示类型
+		if _, exists := result[m.LocalProductID]; exists {
+			continue
+		}
 		ft := m.UpstreamFulfillmentType
 		if ft != constants.FulfillmentTypeAuto {
 			ft = constants.FulfillmentTypeManual
