@@ -2,9 +2,9 @@
   <div ref="rootRef">
     <div class="container mx-auto px-4 lg:flex lg:items-start lg:gap-6">
       <!-- 大屏：左侧分类栏，跟随滚动。小屏：搜索框 + 分类开关，点开才展开列表 -->
-      <aside class="catalog-aside lg:sticky lg:top-20 lg:w-60 lg:shrink-0 lg:overflow-y-auto lg:rounded-[22px] lg:bg-card lg:p-3">
+      <aside v-if="showSidebar" class="catalog-aside lg:sticky lg:top-20 lg:w-60 lg:shrink-0 lg:overflow-y-auto lg:rounded-[22px] lg:bg-card lg:p-3">
         <div class="flex gap-2">
-          <div class="relative min-w-0 flex-1">
+          <div v-if="showSearch" class="relative min-w-0 flex-1">
             <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <input
               v-model="searchQuery"
@@ -28,7 +28,7 @@
           <button
             type="button"
             class="theme-float inline-flex h-10 max-w-[45%] shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
-            :class="selectedCategory ? 'bg-foreground text-background' : 'bg-card text-foreground'"
+            :class="[selectedCategory ? 'bg-foreground text-background' : 'bg-card text-foreground', !showSearch && 'max-w-none flex-1']"
             :aria-expanded="railOpen"
             @click="railOpen = !railOpen"
           >
@@ -147,14 +147,24 @@
               </button>
             </div>
             <div :class="gridClass">
-              <ProductCard
-                v-for="(product, index) in group.products"
-                :key="product.id"
-                :product="product"
-                :lead="index === 0 && group.products.length >= LEAD_MIN_GROUP_SIZE"
-                @click="goToProduct"
-                @quick-buy="openQuickBuy"
-              />
+              <template v-if="cardVariant === 'showcase'">
+                <HomeProductCard
+                  v-for="product in group.products"
+                  :key="product.id"
+                  :product="product"
+                  @click="goToProduct"
+                />
+              </template>
+              <template v-else>
+                <ProductCard
+                  v-for="(product, index) in group.products"
+                  :key="product.id"
+                  :product="product"
+                  :lead="index === 0 && group.products.length >= LEAD_MIN_GROUP_SIZE"
+                  @click="goToProduct"
+                  @quick-buy="openQuickBuy"
+                />
+              </template>
             </div>
           </section>
           </template>
@@ -203,6 +213,7 @@ import { useLocalized } from '../composables/useProduct'
 import { useProductList } from '../composables/useProductList'
 import { useProductListGroups } from '../composables/useProductListGroups'
 import ProductCard, { rowColsClass } from './ProductCard.vue'
+import HomeProductCard from './HomeProductCard.vue'
 import ProductQuickBuy from './ProductQuickBuy.vue'
 import PaginationNav from './PaginationNav.vue'
 import EmptyState from './EmptyState.vue'
@@ -213,9 +224,18 @@ const props = withDefaults(defineProps<{
   homeRouteName?: string
   /** grid：卡片网格；list：紧凑的横条，一屏能看更多商品 */
   layout?: 'grid' | 'list'
+  /** grid 模式下的卡片样式：classic=通用卡片；showcase=首页展示卡（大图 + 底部信息条） */
+  cardVariant?: 'classic' | 'showcase'
+  /** 左侧栏顶部是否显示搜索框（首页关闭，商品页保留） */
+  showSearch?: boolean
+  /** 是否显示左侧分类栏（首页整体隐藏，商品网格通栏） */
+  showSidebar?: boolean
 }>(), {
   homeRouteName: 'home',
   layout: 'grid',
+  cardVariant: 'classic',
+  showSearch: true,
+  showSidebar: true,
 })
 
 const emit = defineEmits<{

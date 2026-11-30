@@ -96,6 +96,9 @@
       class="pb-14"
       :class="showHeroSection ? 'pt-5 lg:pt-6' : 'pt-24'"
       :layout="isListMode ? 'list' : 'grid'"
+      :card-variant="isListMode ? 'classic' : 'showcase'"
+      :show-search="false"
+      :show-sidebar="false"
       @category-name="seoCategoryName = $event"
     />
 
