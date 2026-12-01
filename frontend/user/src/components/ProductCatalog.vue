@@ -133,7 +133,7 @@
           <template v-else>
           <section v-for="group in groups" :key="group.categoryId ?? 'uncategorized'" class="mb-9 last:mb-0">
             <div class="mb-4 flex items-center gap-3">
-              <img v-if="group.categoryIcon" :src="getImageUrl(group.categoryIcon)" alt="" loading="lazy" class="h-9 w-9 shrink-0 rounded-[11px] object-cover" />
+              <img v-if="group.categoryIcon" :src="getImageUrl(group.categoryIcon)" alt="" loading="lazy" class="h-6 w-6 shrink-0 rounded-md object-cover" />
               <h2 class="min-w-0 truncate text-[19px] font-bold tracking-tight md:text-[22px]">{{ group.categoryName }}</h2>
               <!-- 分页下一页里未必装得下整个分类，可点进去看全部 -->
               <button
